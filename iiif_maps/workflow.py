@@ -1,7 +1,7 @@
 """The plugin's actions, without any user interface."""
 import json
 import os
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 
 from osgeo import gdal, ogr, osr
 from qgis.core import (
@@ -9,14 +9,34 @@ from qgis.core import (
 from qgis.PyQt.QtCore import QUrl
 
 from . import core, net
-from .core import IiifError, MapItem
+from .core import NOT_IIIF, IiifError, MapItem
 
 ALLMAPS = "https://annotations.allmaps.org/?url="
 SIDECAR = ".iiif.json"
 GEOREF = ".georef.tif"
 # Allmaps fits its transformations in Web Mercator, so points are written in it.
 POINTS_CRS = "EPSG:3857"
-MAX_SEARCHES = 50
+# A server that fails this many times in a row is not asked again.
+MAX_FAILURES = 5
+
+
+@dataclass
+class Search:
+    """What a search in Allmaps found, and how much of the list it covered."""
+    items: list
+    found: int  # maps with points
+    answered: int  # images that Allmaps gave an answer for
+    total: int
+    detail: str = ""
+
+
+def _stage(feedback, text):
+    if feedback and hasattr(feedback, "stage"):
+        feedback.stage.emit(text)
+
+
+def _cancelled(feedback):
+    return bool(feedback and feedback.isCanceled())
 
 
 def load(url, feedback=None):
@@ -24,29 +44,60 @@ def load(url, feedback=None):
 
 
 def search_allmaps(items, feedback=None):
-    """Maps that Allmaps knows for the images in items."""
-    found, last_error, answered = [], None, False
-    labels = {i.service: i.label for i in items}
-    for service in list(labels)[:MAX_SEARCHES]:
-        if feedback and feedback.isCanceled():
+    """Look in Allmaps for the images in items.
+
+    The list keeps every image: the ones Allmaps knows are replaced by their maps.
+    Cancelling keeps what was found until then.
+    """
+    found, last_error, answered, failures = {}, None, 0, 0
+    labels = {}
+    for item in items:
+        labels.setdefault(item.service, item.label)
+    for number, service in enumerate(labels):
+        if _cancelled(feedback) or failures == MAX_FAILURES:
             break
+        if feedback:
+            feedback.setProgress(100 * number / len(labels))
         address = ALLMAPS + bytes(QUrl.toPercentEncoding(service)).decode()
         try:
             maps = core.parse_resource(net.get_json(address, feedback))
         except IiifError as error:
             # Allmaps answers 404 or an empty page for images it does not know.
-            if getattr(error, "status", None) == 404 or error.message.startswith("No georeferenced"):
-                answered = True
-            else:
+            if error.status == 404 or error.message.startswith("No georeferenced"):
+                answered += 1
+                failures = 0
+            elif not _cancelled(feedback):
                 last_error = error
+                failures += 1
             continue
-        answered = True
+        answered += 1
+        failures = 0
         for item in maps:
             item.label = _best_label(labels[service], item)
-        found += maps
+        found[service] = maps
     if last_error and not answered:
         raise last_error
-    return found
+    return Search(_merge(items, found), sum(len(maps) for maps in found.values()),
+                  answered, len(labels), last_error.detail if last_error else "")
+
+
+def _merge(items, found):
+    """items in the same order, with the maps in found in the place of their image."""
+    merged, placed = [], set()
+    for item in items:
+        maps = found.get(item.service)
+        if maps and item.service not in placed:
+            placed.add(item.service)
+            merged += maps
+        # Points that came from somewhere else are not thrown away.
+        if not maps or (item.gcps and not any(_same_map(item, m) for m in maps)):
+            merged.append(item)
+    return merged
+
+
+def _same_map(one, other):
+    return (one.gcps, one.transformation, one.mask) == (
+        other.gcps, other.transformation, other.mask)
 
 
 def _best_label(label, item):
@@ -66,9 +117,10 @@ def _unused_path(folder, name):
 
 def download(item, folder, max_edge, feedback=None):
     """Save the image and what is needed to export later. Returns the image path."""
+    _stage(feedback, "Downloading the image…")
     info = net.get_json(item.service + "/info.json", feedback)
     if not (isinstance(info, dict) and info.get("width") and info.get("height")):
-        raise IiifError("This address did not return a IIIF document.")
+        raise IiifError(NOT_IIIF)
     full_w, full_h = int(info["width"]), int(info["height"])
     # Points may have been placed on another declared size of the same image.
     sx = full_w / item.width if item.width else 1.0
@@ -77,9 +129,28 @@ def download(item, folder, max_edge, feedback=None):
     mask = [(x * sx, y * sy) for x, y in item.mask] if item.mask else None
     info.setdefault("@id" if "@id" in info else "id", item.service)
     data = net.get(core.image_url(info, max_edge), feedback)
+    if _cancelled(feedback):
+        raise IiifError("Cancelled.")
 
     os.makedirs(folder, exist_ok=True)
     path = _unused_path(folder, core.safe_name(item.label))
+    try:
+        _save(path, data, item, info, gcps, mask)
+    except Exception:
+        remove_download(path)
+        raise
+    return path
+
+
+def remove_download(path):
+    """Remove the files that download() made."""
+    for end in ("", ".points", SIDECAR, ".aux.xml"):
+        if os.path.exists(path + end):
+            os.remove(path + end)
+
+
+def _save(path, data, item, info, gcps, mask):
+    full_w, full_h = int(info["width"]), int(info["height"])
     with open(path, "wb") as handle:
         handle.write(data)
     try:
@@ -87,7 +158,6 @@ def download(item, folder, max_edge, feedback=None):
     except RuntimeError:
         dataset = None
     if dataset is None:
-        os.remove(path)
         raise IiifError("The downloaded file is not an image that QGIS can read.")
     # The server may send another size than the one asked for, so measure it.
     width, height = dataset.RasterXSize, dataset.RasterYSize
@@ -105,11 +175,20 @@ def download(item, folder, max_edge, feedback=None):
                           crs.toWkt(Qgis.CrsWktVariant.Preferred)
                           if hasattr(Qgis, "CrsWktVariant")
                           else crs.toWkt(QgsCoordinateReferenceSystem.WKT_PREFERRED), convert)
-    return path
+
+
+def saved_size(path, max_edge):
+    """(width, height, whether the library sent less than was asked for)."""
+    item, image = read_sidecar(path)
+    wanted = min(max_edge, max(item.width, item.height))
+    longest = max(image["width"], image["height"])
+    return image["width"], image["height"], longest < wanted - 2  # servers round sizes
 
 
 def add_to_project(item, folder, max_edge, feedback=None):
-    """Download a map that has points and warp it. Returns (GeoTIFF path, exact).
+    """Download a map that has points and warp it.
+
+    Returns (GeoTIFF path, exact, saved_size() of the image).
 
     exact is False when the transformation of the annotation had to be replaced.
     Runs in the background, so the layer itself is added by the dialog.
@@ -120,7 +199,12 @@ def add_to_project(item, folder, max_edge, feedback=None):
         raise IiifError("This transformation needs at least {} points; the map has {}.",
                         minimum, len(item.gcps))
     path = download(item, folder, max_edge, feedback)
-    return georeference(path, name, feedback), exact
+    try:
+        _stage(feedback, "Georeferencing the map…")
+        return georeference(path, name, feedback), exact, saved_size(path, max_edge)
+    except Exception:
+        remove_download(path)  # or every new try would leave another copy
+        raise
 
 
 def georeference(image_path, transformation_name, feedback=None):
@@ -128,11 +212,13 @@ def georeference(image_path, transformation_name, feedback=None):
     item, _ = read_sidecar(image_path)
     points = core.read_points(image_path + ".points")[1]
     output = os.path.splitext(image_path)[0] + GEOREF
-    if feedback and feedback.isCanceled():
+    if _cancelled(feedback):
         raise IiifError("Cancelled.")
 
-    def progress(*_):
-        return 0 if feedback and feedback.isCanceled() else 1
+    def progress(done, *_):
+        if feedback:
+            feedback.setProgress(100 * done)
+        return 0 if _cancelled(feedback) else 1
 
     try:
         source = _masked_copy(image_path, item)
@@ -150,10 +236,10 @@ def georeference(image_path, transformation_name, feedback=None):
         result = None
     done = result is not None
     result = None  # closes the file
-    if not done or (feedback and feedback.isCanceled()):
+    if not done or _cancelled(feedback):
         if os.path.exists(output):
             os.remove(output)
-        raise IiifError("Cancelled." if feedback and feedback.isCanceled()
+        raise IiifError("Cancelled." if _cancelled(feedback)
                         else "The map could not be georeferenced with these points.")
     return output
 
@@ -224,8 +310,8 @@ def read_sidecar(points_path):
                         "Download the map with this plugin first.")
 
 
-def export(points_path, transformation_name, output_path):
-    """Write the points of a QGIS .points file as an annotation. Returns their number."""
+def annotation(points_path, transformation_name):
+    """(annotation, number of points) of a QGIS .points file."""
     item, image = read_sidecar(points_path)
     try:
         crs_text, points = core.read_points(points_path)
@@ -242,7 +328,9 @@ def export(points_path, transformation_name, output_path):
     convert = _transform(crs, QgsCoordinateReferenceSystem("EPSG:4326"))
     fx, fy = item.width / image["width"], item.height / image["height"]
     gcps = [(sx * fx, -sy * fy, *convert(mx, my)) for mx, my, sx, sy in points]
+    return core.build_annotation(item, gcps, transformation), len(gcps)
+
+
+def write_annotation(content, output_path):
     with open(output_path, "w", encoding="utf-8") as handle:
-        json.dump(core.build_annotation(item, gcps, transformation), handle,
-                  ensure_ascii=False, indent=2)
-    return len(gcps)
+        json.dump(content, handle, ensure_ascii=False, indent=2)

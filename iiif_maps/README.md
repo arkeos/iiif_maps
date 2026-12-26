@@ -10,7 +10,8 @@ libraries and exchanges control points between the QGIS Georeferencer and Allmap
 3. If the map already has points, **Add to project** makes a georeferenced GeoTIFF
    (`.georef.tif`, EPSG:3857) next to the image, cut to the outline drawn in Allmaps,
    and opens it as a layer.
-4. To place or correct points, open the image in **Layer > Georeferencer**. Imported points load on their own.
+4. To place or correct points, copy the image path from the **Export points** tab and
+   open it in **Layer > Georeferencer**. Imported points load on their own.
 5. Save the points there, keeping the suggested name, and use the **Export points** tab.
 
 Keep the `.iiif.json` file next to the image: the export needs it.

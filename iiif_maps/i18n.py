@@ -36,18 +36,11 @@ PT = {
     "Polynomial 3": "Polinomial 3",
     "Thin Plate Spline": "Thin Plate Spline",
     "Export annotation…": "Exportar anotação…",
-    "In the Georeferencer, use File > Save GCP Points as, and keep the suggested name.":
-        "No Georreferenciador, usa Ficheiro > Guardar pontos GCP como, e mantém o nome sugerido.",
     "Working…": "A trabalhar…",
     "{} ({} points)": "{} ({} pontos)",
     "{} maps found.": "{} mapas encontrados.",
     "1 map found.": "1 mapa encontrado.",
     "Allmaps has no points for these maps.": "O Allmaps não tem pontos para estes mapas.",
-    "Map saved, with {} points. Its path was copied. Open it in Layer > Georeferencer; the points load on their own.":
-        "Mapa guardado, com {} pontos. O caminho foi copiado. Abre-o em Camada > Georreferenciador; os pontos carregam sozinhos.",
-    "Map saved. Its path was copied. Open it in Layer > Georeferencer.":
-        "Mapa guardado. O caminho foi copiado. Abre-o em Camada > Georreferenciador.",
-    "Annotation saved with {} points.": "Anotação guardada com {} pontos.",
     "Choose a folder first.": "Escolhe primeiro uma pasta.",
     "Choose a map from the list.": "Escolhe um mapa da lista.",
     "The downloaded file is not an image that QGIS can read.":
@@ -58,10 +51,8 @@ PT = {
     "No georeferenced maps were found.": "Não foram encontrados mapas georreferenciados.",
     "This is a collection. Open one of its manifests instead.":
         "Isto é uma coleção. Abre antes um dos seus manifestos.",
-    "This address did not return a IIIF document.": "Este endereço não devolveu um documento IIIF.",
     "Enter an address that starts with http:// or https://.":
         "Escreve um endereço que comece por http:// ou https://.",
-    "Could not open {}: {}": "Não foi possível abrir {}: {}",
     "The points file could not be read.": "Não foi possível ler o ficheiro de pontos.",
     "The points file has no coordinate system. Save the points again in the Georeferencer.":
         "O ficheiro de pontos não tem sistema de coordenadas. Guarda de novo os pontos no Georreferenciador.",
@@ -69,6 +60,51 @@ PT = {
         "A informação do mapa (.iiif.json) não está junto do ficheiro de pontos. Descarrega primeiro o mapa com este plugin.",
     "This transformation needs at least {} points; the file has {}.":
         "Esta transformação precisa de pelo menos {} pontos; o ficheiro tem {}.",
+    "This address did not return a IIIF document. On the library's page, look for the IIIF or manifest link.":
+        "Este endereço não devolveu um documento IIIF. Na página da biblioteca, procura a ligação IIIF ou manifesto.",
+    "{} does not allow access to this address.": "{} não permite o acesso a este endereço.",
+    "{} has nothing at this address. Check that it is complete.":
+        "{} não tem nada neste endereço. Confirma se está completo.",
+    "{} is not able to answer now. Try again later.":
+        "{} não consegue responder agora. Tenta mais tarde.",
+    "{} refused this request.": "{} recusou este pedido.",
+    "Could not reach {}. Check the address and your internet connection.":
+        "Não foi possível contactar {}. Verifica o endereço e a ligação à internet.",
+    "The file could not be read or saved. Check that the folder exists, has free space and lets you write to it.":
+        "Não foi possível ler ou guardar o ficheiro. Verifica se a pasta existe, tem espaço livre e permite escrever.",
+    "Something unexpected went wrong. The technical details help to report it.":
+        "Ocorreu um erro inesperado. Os detalhes técnicos ajudam a comunicá-lo.",
+    "Technical details": "Detalhes técnicos",
+    "Cancel": "Cancelar",
+    "Cancelling…": "A cancelar…",
+    "Downloading the image…": "A descarregar a imagem…",
+    "Georeferencing the map…": "A georreferenciar o mapa…",
+    "Show only maps with points": "Mostrar só mapas com pontos",
+    "{} · map {} of {}": "{} · mapa {} de {}",
+    "Allmaps has 1 map with points.": "O Allmaps tem 1 mapa com pontos.",
+    "Allmaps has {} maps with points.": "O Allmaps tem {} mapas com pontos.",
+    "No points were found so far.": "Ainda não foram encontrados pontos.",
+    "The search is incomplete: only {} of {} images were checked. Search again to check them all.":
+        "A procura está incompleta: só foram verificadas {} de {} imagens. Procura de novo para as verificar todas.",
+    "Original: {} × {} px": "Original: {} × {} px",
+    "Size: {} × {} px.": "Tamanho: {} × {} px.",
+    "The library only sent {} × {} px, less than you asked for.":
+        "A biblioteca só enviou {} × {} px, menos do que pediste.",
+    "Map saved.": "Mapa guardado.",
+    "Map saved, with {} points.": "Mapa guardado, com {} pontos.",
+    "The next steps are in the Export points tab.":
+        "Os passos seguintes estão no separador Exportar pontos.",
+    "1. Copy the path of the map and open it in Layer > Georeferencer. Points that came with the map load on their own.\n2. Place or correct the points.\n3. Use File > Save GCP Points as, and keep the suggested name.\n4. Export the annotation here.":
+        "1. Copia o caminho do mapa e abre-o em Camada > Georreferenciador. Os pontos que vieram com o mapa carregam sozinhos.\n2. Coloca ou corrige os pontos.\n3. Usa Ficheiro > Guardar pontos GCP como, e mantém o nome sugerido.\n4. Exporta aqui a anotação.",
+    "Downloaded map": "Mapa descarregado",
+    "Download a map first": "Descarrega primeiro um mapa",
+    "Copy path": "Copiar caminho",
+    "Path copied.": "Caminho copiado.",
+    "Choose the points file first.": "Escolhe primeiro o ficheiro de pontos.",
+    "QGIS does not have the transformation chosen in Allmaps, so Polynomial 1 was selected.":
+        "O QGIS não tem a transformação escolhida no Allmaps, por isso foi selecionada a Polinomial 1.",
+    "Annotation saved with {} points. To see it in Allmaps, open viewer.allmaps.org and drag the file to the address box.":
+        "Anotação guardada com {} pontos. Para a ver no Allmaps, abre viewer.allmaps.org e arrasta o ficheiro para a caixa do endereço.",
 }
 
 

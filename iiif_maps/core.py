@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 
 GEOREF_CONTEXT = "http://iiif.io/api/extension/georef/1/context.json"
 PRESENTATION_CONTEXT = "http://iiif.io/api/presentation/3/context.json"
+NOT_IIIF = ("This address did not return a IIIF document. "
+            "On the library's page, look for the IIIF or manifest link.")
 
 # label -> (IIIF transformation, minimum number of points)
 TRANSFORMATIONS = {
@@ -42,6 +44,8 @@ class IiifError(Exception):
         super().__init__(message.format(*args) if args else message)
         self.message = message
         self.args_ = args
+        self.status = None  # HTTP status, when a server answered with an error
+        self.detail = ""  # technical text, shown apart from the message
 
 
 @dataclass
@@ -229,7 +233,7 @@ def parse_resource(data):
     if isinstance(data, list):
         data = {"type": "AnnotationPage", "items": data}
     if not isinstance(data, dict):
-        raise IiifError("This address did not return a IIIF document.")
+        raise IiifError(NOT_IIIF)
     kind = _type(data)
     if kind == "Annotation":
         return [parse_annotation(data)]
@@ -251,7 +255,7 @@ def parse_resource(data):
         address = _id(data).rstrip("/")
         return [MapItem(address, address.rsplit("/", 1)[-1], int(data["width"]),
                         int(data["height"]), _service_type(data))]
-    raise IiifError("This address did not return a IIIF document.")
+    raise IiifError(NOT_IIIF)
 
 
 def image_url(info, max_edge):

@@ -4,11 +4,12 @@ from qgis.core import (
     Qgis, QgsApplication, QgsCoordinateTransform, QgsFeedback, QgsProject, QgsRasterLayer,
     QgsSettings, QgsTask)
 from qgis.gui import QgsFileWidget
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import Qt, pyqtSignal
+from qgis.PyQt.QtGui import QTextOption
 from qgis.PyQt.QtWidgets import (
-    QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QProgressBar, QPushButton, QSizePolicy, QSpinBox, QTabWidget,
-    QVBoxLayout, QWidget)
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
+    QLabel, QLineEdit, QListWidget, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy,
+    QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from . import core, workflow
 from .core import IiifError
@@ -23,6 +24,11 @@ COLOURS = {
 FOLDER_KEY = "iiif_maps/folder"
 
 
+class Feedback(QgsFeedback):
+    """Also tells which step is running, with a key for i18n.tr."""
+    stage = pyqtSignal(str)
+
+
 class Job(QgsTask):
     """Runs a function in the background, then calls done in the main thread."""
 
@@ -30,7 +36,7 @@ class Job(QgsTask):
         super().__init__("IIIF Maps", QgsTask.Flag.CanCancel)
         self.function, self.args = function, args
         self.done, self.failed = done, failed
-        self.feedback = QgsFeedback()
+        self.feedback = Feedback()
         self.result = self.error = None
 
     def run(self):
@@ -49,7 +55,8 @@ class Job(QgsTask):
         if ok:
             self.done(self.result)
         else:
-            self.failed(self.error)
+            # Stopping a download looks like a network error; say what it was.
+            self.failed(None if self.feedback.isCanceled() else self.error)
 
 
 class BridgeDialog(QDialog):
@@ -65,18 +72,44 @@ class BridgeDialog(QDialog):
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        self.status.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard)
         self.status.hide()
+        self.details_button = QPushButton(tr("Technical details"))
+        self.details_button.setCheckable(True)
+        self.details_button.setAutoDefault(False)
+        self.details_button.hide()
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setTabChangesFocus(True)
+        self.details.setWordWrapMode(QTextOption.WrapMode.WrapAnywhere)
+        self.details.setMaximumHeight(80)
+        self.details.setAccessibleName(tr("Technical details"))
+        self.details.hide()
+        self.details_button.toggled.connect(self.details.setVisible)
         self.tabs = QTabWidget(self)
         self.tabs.addTab(self._open_tab(), tr("1. Open a map"))
         self.tabs.addTab(self._export_tab(), tr("2. Export points"))
-        self.progress = QProgressBar(self)
-        self.progress.setRange(0, 0)
-        self.progress.setFormat(tr("Working…"))
-        self.progress.hide()
+        self.work = QWidget(self)
+        self.stage = QLabel()
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(False)
+        self.cancel_button = QPushButton(tr("Cancel"))
+        self.cancel_button.setAutoDefault(False)
+        self.cancel_button.clicked.connect(self.cancel)
+        row = QHBoxLayout(self.work)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.stage)
+        row.addWidget(self.progress, 1)
+        row.addWidget(self.cancel_button)
+        self.work.hide()
         layout = QVBoxLayout(self)
         layout.addWidget(self.status)
-        layout.addWidget(self.tabs)
-        layout.addWidget(self.progress)
+        layout.addWidget(self.details_button, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self.details)
+        layout.addWidget(self.tabs, 1)
+        layout.addWidget(self.work)
 
     # -- layout
 
@@ -84,7 +117,9 @@ class BridgeDialog(QDialog):
         self.url = QLineEdit()
         self.url.setPlaceholderText(tr("Manifest, info.json or Georeference Annotation"))
         self.load_button = QPushButton(tr("Load"))
-        self.load_button.setDefault(True)
+        # Enter loads only from the address, or it would throw away the list.
+        self.load_button.setAutoDefault(False)
+        self.url.returnPressed.connect(self.load)
         self.load_button.clicked.connect(self.load)
         row = QHBoxLayout()
         row.addWidget(self.url)
@@ -94,19 +129,28 @@ class BridgeDialog(QDialog):
         self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.list.currentRowChanged.connect(self._update_buttons)
         self.search_button = QPushButton(tr("Search Allmaps for existing points"))
-        self.search_button.setToolTip(
+        notice = QLabel(
             tr("Sends the IIIF addresses of the listed maps to annotations.allmaps.org"))
+        notice.setWordWrap(True)
+        self.only_points = QCheckBox(tr("Show only maps with points"))
+        self.only_points.hide()
+        self.only_points.toggled.connect(self._filter)
         self.search_button.setAutoDefault(False)
         self.search_button.clicked.connect(self.search)
 
         self.folder = QgsFileWidget()
         self.folder.setStorageMode(QgsFileWidget.StorageMode.GetDirectory)
+        self.folder.lineEdit().setAccessibleName(tr("Folder"))
         self.folder.setFilePath(QgsSettings().value(FOLDER_KEY, "") or "")
         self.edge = QSpinBox()
         self.edge.setRange(500, 30000)
         self.edge.setSingleStep(500)
         self.edge.setValue(5000)
         self.edge.setSuffix(tr(" px"))
+        self.original = QLabel()
+        size = QHBoxLayout()
+        size.addWidget(self.edge, 1)
+        size.addWidget(self.original)
         self.download_button = QPushButton(tr("Download map"))
         self.download_button.setAutoDefault(False)
         self.download_button.clicked.connect(self.download)
@@ -121,34 +165,63 @@ class BridgeDialog(QDialog):
 
         page = QWidget()
         form = QFormLayout(page)
-        form.addRow(tr("IIIF address"), row)
+        form.addRow(self._label("IIIF address", self.url), row)
         form.addRow(tr("Maps"), self.list)
+        form.addRow("", self.only_points)
         form.addRow("", self.search_button)
+        form.addRow("", notice)
         form.addRow(tr("Folder"), self.folder)
-        form.addRow(tr("Longest side"), self.edge)
+        form.addRow(self._label("Longest side", self.edge), size)
         form.addRow("", actions)
         self._update_buttons()
         return page
 
+    @staticmethod
+    def _label(text, field):
+        """A label tied to its field, for rows where the field is inside a layout."""
+        label = QLabel(tr(text))
+        label.setBuddy(field)
+        return label
+
     def _export_tab(self):
-        note = QLabel(tr("In the Georeferencer, use File > Save GCP Points as, "
-                         "and keep the suggested name."))
+        note = QLabel(tr("1. Copy the path of the map and open it in Layer > Georeferencer. "
+                         "Points that came with the map load on their own.\n"
+                         "2. Place or correct the points.\n"
+                         "3. Use File > Save GCP Points as, and keep the suggested name.\n"
+                         "4. Export the annotation here."))
         note.setWordWrap(True)
+        self.image = QLineEdit()
+        self.image.setReadOnly(True)
+        self.image.setPlaceholderText(tr("Download a map first"))
+        self.copy_button = QPushButton(tr("Copy path"))
+        self.copy_button.setAutoDefault(False)
+        self.copy_button.setEnabled(False)
+        self.copy_button.clicked.connect(self._copy_path)
+        image = QHBoxLayout()
+        image.addWidget(self.image)
+        image.addWidget(self.copy_button)
         self.points = QgsFileWidget()
         self.points.setFilter("GCP (*.points)")
         self.points.setDialogTitle(tr("Points saved in the Georeferencer"))
-        self.points.fileChanged.connect(self._guess_transformation)
+        self.points.lineEdit().setAccessibleName(tr("Points file"))
+        self.points.fileChanged.connect(self._points_changed)
         self.transformation = QComboBox()
         for name in core.TRANSFORMATIONS:
             self.transformation.addItem(tr(name), name)
+        self.replaced = QLabel(tr("QGIS does not have the transformation chosen in Allmaps, "
+                                  "so Polynomial 1 was selected."))
+        self.replaced.setWordWrap(True)
+        self.replaced.hide()
         self.export_button = QPushButton(tr("Export annotation…"))
         self.export_button.setAutoDefault(False)
         self.export_button.clicked.connect(self.export)
         page = QWidget()
         form = QFormLayout(page)
         form.addRow(note)
+        form.addRow(self._label("Downloaded map", self.image), image)
         form.addRow(tr("Points file"), self.points)
         form.addRow(tr("Transformation"), self.transformation)
+        form.addRow("", self.replaced)
         form.addRow("", self.export_button)
         return page
 
@@ -156,57 +229,126 @@ class BridgeDialog(QDialog):
         self.search_button.setEnabled(bool(self.items))
         row = self.list.currentRow()
         self.download_button.setEnabled(row >= 0)
-        self.add_button.setEnabled(0 <= row < len(self.items) and bool(self.items[row].gcps))
+        item = self.items[row] if 0 <= row < len(self.items) else None
+        self.add_button.setEnabled(bool(item and item.gcps))
+        self.original.setText(tr("Original: {} × {} px", item.width, item.height)
+                              if item and item.width and item.height else "")
 
     # -- background work
 
     def _run(self, function, args, done):
         if self.job:
             return
-        self.status.hide()
+        self._clear_message()
+        focused = QApplication.focusWidget()
         self.tabs.setEnabled(False)
-        self.progress.show()
+        self._stage("Working…")
+        self.cancel_button.setEnabled(True)
+        self.work.show()
+        self.cancel_button.setFocus()
 
         def finish(callback):
             def inner(value):
                 self.job = None
                 self.tabs.setEnabled(True)
-                self.progress.hide()
+                self.work.hide()
+                if focused is not None and self.isAncestorOf(focused):
+                    focused.setFocus()
                 callback(value)
             return inner
         self.job = Job(function, args, finish(done), finish(self._failed))
+        self.job.feedback.stage.connect(self._stage)
+        self.job.feedback.progressChanged.connect(self._progress)
         QgsApplication.taskManager().addTask(self.job)
 
-    def _failed(self, error):
-        if isinstance(error, IiifError):
-            self._message(tr(error.message, *error.args_), Qgis.MessageLevel.Warning)
-        elif error is not None:
-            self._message("{}: {}".format(type(error).__name__, error),
-                          Qgis.MessageLevel.Critical)
+    def _stage(self, text):
+        self.stage.setText(tr(text))
+        self.progress.setRange(0, 0)  # busy, until a percentage arrives
 
-    def _message(self, text, level=Qgis.MessageLevel.Success):
+    def _progress(self, percent):
+        self.progress.setRange(0, 100)
+        self.progress.setValue(int(percent))
+
+    def cancel(self):
+        if self.job:
+            self._stage("Cancelling…")
+            self.cancel_button.setEnabled(False)
+            self.job.cancel()
+
+    def reject(self):
+        """Escape stops the work first, and closes the window when there is none."""
+        if self.job:
+            self.cancel()
+        else:
+            super().reject()
+
+    def closeEvent(self, event):
+        # Nothing may be added to the project after the window is gone.
+        self.cancel()
+        event.accept()
+
+    def _failed(self, error):
+        if error is None or getattr(error, "message", "") == "Cancelled.":
+            self._message(tr("Cancelled."), Qgis.MessageLevel.Info)
+        elif isinstance(error, IiifError):
+            self._message(tr(error.message, *error.args_), Qgis.MessageLevel.Warning,
+                          error.detail)
+        elif isinstance(error, OSError):
+            self._message(tr("The file could not be read or saved. Check that the folder "
+                             "exists, has free space and lets you write to it."),
+                          Qgis.MessageLevel.Critical, str(error))
+        else:
+            self._message(tr("Something unexpected went wrong. The technical details help "
+                             "to report it."), Qgis.MessageLevel.Critical,
+                          "{}: {}".format(type(error).__name__, error))
+
+    def _message(self, text, level=Qgis.MessageLevel.Success, detail=""):
+        self._clear_message()
         self.status.setStyleSheet(
             "padding: 8px; color: #222; background: {};".format(COLOURS[level]))
         self.status.setText(text)
         self.status.show()
+        self.details.setPlainText(detail)
+        self.details_button.setVisible(bool(detail))
+
+    def _clear_message(self):
+        self.status.hide()
+        self.details_button.setChecked(False)
+        self.details_button.hide()
 
     def shutdown(self):
         if self.job:
             self.job.done = self.job.failed = lambda *_: None
-            self.job.cancel()
         self.close()
         self.deleteLater()
 
     # -- actions
 
-    def _fill(self, items):
+    def _fill(self, items, selected=None):
+        """Show items. selected is the address of the image to keep selected."""
         self.items = items
         self.list.clear()
-        for item in items:
+        services = [item.service for item in items]
+        for number, item in enumerate(items):
             label = item.label or item.service
+            count = services.count(item.service)
+            if count > 1:  # several maps drawn on the same image
+                label = tr("{} · map {} of {}", label,
+                           services[:number + 1].count(item.service), count)
             self.list.addItem(tr("{} ({} points)", label, len(item.gcps)) if item.gcps else label)
-        self.list.setCurrentRow(0 if items else -1)
+        if items:
+            self.list.setCurrentRow(services.index(selected) if selected in services else 0)
+        with_points = sum(bool(item.gcps) for item in items)
+        self.only_points.setVisible(0 < with_points < len(items))
+        self.only_points.setChecked(False)
         self._update_buttons()
+
+    def _filter(self, only_points):
+        for row, item in enumerate(self.items):
+            self.list.item(row).setHidden(only_points and not item.gcps)
+        row = self.list.currentRow()
+        if row >= 0 and self.list.item(row).isHidden():
+            self.list.setCurrentRow(next(i for i, item in enumerate(self.items) if item.gcps))
 
     def load(self):
         def done(items):
@@ -216,14 +358,24 @@ class BridgeDialog(QDialog):
         self._run(workflow.load, (self.url.text(),), done)
 
     def search(self):
-        def done(items):
-            if items:
-                self._fill(items)
-                self._message(tr("1 map found.") if len(items) == 1
-                              else tr("{} maps found.", len(items)), Qgis.MessageLevel.Info)
-            else:
-                self._message(tr("Allmaps has no points for these maps."),
-                              Qgis.MessageLevel.Info)
+        row = self.list.currentRow()
+        selected = self.items[row].service if row >= 0 else None
+
+        def done(result):
+            if result.found:
+                self._fill(result.items, selected)
+            text = (tr("Allmaps has no points for these maps.") if not result.found
+                    else tr("Allmaps has 1 map with points.") if result.found == 1
+                    else tr("Allmaps has {} maps with points.", result.found))
+            if result.answered == result.total:
+                self._message(text, Qgis.MessageLevel.Info)
+                return
+            if not result.found:
+                text = tr("No points were found so far.")
+            self._message(
+                text + " " + tr("The search is incomplete: only {} of {} images were checked. "
+                                "Search again to check them all.", result.answered, result.total),
+                Qgis.MessageLevel.Warning, result.detail)
         self._run(workflow.search_allmaps, (list(self.items),), done)
 
     def _choice(self):
@@ -232,6 +384,7 @@ class BridgeDialog(QDialog):
         row = self.list.currentRow()
         if not folder:
             self._message(tr("Choose a folder first."), Qgis.MessageLevel.Warning)
+            self.folder.lineEdit().setFocus()
             return None
         if row < 0:
             self._message(tr("Choose a map from the list."), Qgis.MessageLevel.Warning)
@@ -246,7 +399,7 @@ class BridgeDialog(QDialog):
         item, folder = choice
 
         def done(result):
-            path, exact = result
+            path, exact, size = result
             layer = QgsRasterLayer(path, item.label or os.path.basename(path))
             if not layer.isValid():
                 self._message(tr("The map could not be georeferenced with these points."),
@@ -255,12 +408,19 @@ class BridgeDialog(QDialog):
             QgsProject.instance().addMapLayer(layer)
             self._zoom_to(layer)
             if exact:
-                self._message(tr("Map added to the project."))
+                self._message(tr("Map added to the project.") + self._size_text(size))
             else:
                 self._message(tr("Map added to the project. QGIS does not have the "
-                                 "transformation chosen in Allmaps, so Polynomial 1 was used."),
-                              Qgis.MessageLevel.Warning)
+                                 "transformation chosen in Allmaps, so Polynomial 1 was used.")
+                              + self._size_text(size), Qgis.MessageLevel.Warning)
         self._run(workflow.add_to_project, (item, folder, self.edge.value()), done)
+
+    @staticmethod
+    def _size_text(size):
+        width, height, limited = size
+        return " " + (tr("The library only sent {} × {} px, less than you asked for.",
+                         width, height) if limited
+                      else tr("Size: {} × {} px.", width, height))
 
     def _zoom_to(self, layer):
         if self.canvas is None:
@@ -278,39 +438,61 @@ class BridgeDialog(QDialog):
         if not choice:
             return
         item, folder = choice
+        edge = self.edge.value()
 
-        def done(path):
-            QgsApplication.clipboard().setText(os.path.normpath(path))
+        def done(result):
+            path, size = result
             self.points.setFilePath(path + ".points")
             self._message(
-                tr("Map saved, with {} points. Its path was copied. Open it in Layer > "
-                   "Georeferencer; the points load on their own.", len(item.gcps))
-                if item.gcps else
-                tr("Map saved. Its path was copied. Open it in Layer > Georeferencer."))
-        self._run(workflow.download, (item, folder, self.edge.value()), done)
+                (tr("Map saved, with {} points.", len(item.gcps)) if item.gcps
+                 else tr("Map saved.")) + self._size_text(size) + " "
+                + tr("The next steps are in the Export points tab."))
 
-    def _guess_transformation(self, path):
-        """Start from the transformation that came with the map."""
+        def work(feedback):
+            path = workflow.download(item, folder, edge, feedback)
+            return path, workflow.saved_size(path, edge)
+        self._run(work, (), done)
+
+    def _copy_path(self):
+        QgsApplication.clipboard().setText(self.image.text())
+        self._message(tr("Path copied."), Qgis.MessageLevel.Info)
+
+    def _points_changed(self, path):
+        """Show the map of these points, and start from the transformation it came with."""
+        self.replaced.hide()
         try:
-            wanted = workflow.read_sidecar(path)[0].transformation or {}
+            item, _ = workflow.read_sidecar(path)
         except IiifError:
+            self.image.clear()
+            self.copy_button.setEnabled(False)
             return
-        for name, (transformation, _) in core.TRANSFORMATIONS.items():
-            if wanted.get("type") == transformation["type"] and (
-                    (wanted.get("options") or {}).get("order", 1)
-                    == transformation.get("options", {}).get("order", 1)):
-                self.transformation.setCurrentIndex(self.transformation.findData(name))
+        image = path[:-len(".points")] if path.endswith(".points") else path
+        self.image.setText(os.path.normpath(image))
+        self.copy_button.setEnabled(True)
+        name, exact = core.warp_transformation(item.transformation)
+        self.transformation.setCurrentIndex(self.transformation.findData(name))
+        self.replaced.setVisible(not exact)
 
     def export(self):
         source = self.points.filePath()
+        if not source:
+            self._message(tr("Choose the points file first."), Qgis.MessageLevel.Warning)
+            self.points.lineEdit().setFocus()
+            return
+        try:
+            content, count = workflow.annotation(source, self.transformation.currentData())
+        except Exception as error:
+            self._failed(error)
+            return
         base = source[:-len(".jpg.points")] if source.endswith(".jpg.points") else source
         target, _ = QFileDialog.getSaveFileName(
             self, tr("Export annotation…"), base + ".annotation.json", "JSON (*.json)")
         if not target:
             return
         try:
-            count = workflow.export(source, self.transformation.currentData(), target)
-        except Exception as error:
+            workflow.write_annotation(content, target)
+        except OSError as error:
             self._failed(error)
             return
-        self._message(tr("Annotation saved with {} points.", count))
+        self._message(tr("Annotation saved with {} points. To see it in Allmaps, open "
+                         "viewer.allmaps.org and drag the file to the address box.", count))
