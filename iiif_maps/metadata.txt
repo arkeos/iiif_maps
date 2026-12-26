@@ -1,0 +1,17 @@
+[general]
+name=IIIF Georef Bridge
+qgisMinimumVersion=3.28
+qgisMaximumVersion=4.99
+description=Open IIIF maps from digital libraries and exchange control points with Allmaps.
+about=Paste a IIIF URL (info.json, manifest or Georeference Annotation), download the map image and georeference it with the QGIS Georeferencer. Existing control points can be imported from Allmaps, and points saved in QGIS can be exported as a IIIF Georeference Annotation. When you press "Search Allmaps", the IIIF addresses of the listed maps are sent to annotations.allmaps.org.
+version=0.1.0
+author=arkeos
+email=CHANGE-ME@example.org
+homepage=https://github.com/arkeos/iiif_georef_bridge
+repository=https://github.com/arkeos/iiif_georef_bridge
+tracker=https://github.com/arkeos/iiif_georef_bridge/issues
+tags=iiif,allmaps,georeferencing,historical maps,libraries,archives
+category=Raster
+icon=icon.svg
+experimental=True
+deprecated=False
