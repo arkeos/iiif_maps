@@ -226,7 +226,12 @@ class BridgeDialog(QDialog):
         form.addRow("", self.memory)
         form.addRow("", actions)
         self._update_buttons()
-        scroll = QScrollArea()  # for small screens
+        return self._scrolling(page)
+
+    @staticmethod
+    def _scrolling(page):
+        """page in an area that scrolls when the screen is too small for it."""
+        scroll = QScrollArea()
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setWidgetResizable(True)
         scroll.setWidget(page)
@@ -289,7 +294,7 @@ class BridgeDialog(QDialog):
         form.addRow("", self.replaced)
         form.addRow(tr("Error of the points"), self.quality)
         form.addRow("", self.export_button)
-        return page
+        return self._scrolling(page)
 
     def _update_buttons(self, *_):
         self.search_button.setEnabled(bool(self.items))
