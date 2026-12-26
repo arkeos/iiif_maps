@@ -11,8 +11,6 @@ PT = {
     "Load": "Carregar",
     "Maps": "Mapas",
     "Search Allmaps for existing points": "Procurar pontos já existentes no Allmaps",
-    "Sends the IIIF addresses of the listed maps to annotations.allmaps.org":
-        "Envia os endereços IIIF dos mapas da lista para annotations.allmaps.org",
     "Folder": "Pasta",
     "Longest side": "Lado maior",
     " px": " px",
@@ -55,8 +53,6 @@ PT = {
     "Open": "Abrir",
     "Back to the collection": "Voltar à coleção",
     "View online": "Ver online",
-    "Shows a map stored in Allmaps without downloading it. The tiles come from allmaps.xyz.":
-        "Mostra um mapa guardado no Allmaps sem o descarregar. As imagens vêm de allmaps.xyz.",
     "Allmaps cannot show this map online.": "O Allmaps não consegue mostrar este mapa online.",
     "Online map added to the project. It needs an internet connection.":
         "Mapa online adicionado ao projeto. Precisa de ligação à internet.",
@@ -65,10 +61,6 @@ PT = {
     "Error of the points": "Erro dos pontos",
     "Save the points in the Georeferencer to see their error.":
         "Guarda os pontos no Georreferenciador para veres o erro.",
-    "Thin Plate Spline goes through every point, so mistakes do not show here. Try Polynomial 1 to look for them.":
-        "A Thin Plate Spline passa por todos os pontos, por isso os enganos não aparecem aqui. Experimenta a Polinomial 1 para os procurar.",
-    "Add more points to see their error. This transformation goes through all the points there are.":
-        "Acrescenta pontos para veres o erro. Esta transformação passa por todos os que existem.",
     "{} on average. Largest: {}. The numbers are the IDs in the Georeferencer.":
         "{} em média. Maiores: {}. Os números são os ID do Georreferenciador.",
     "point {} ({})": "ponto {} ({})",
@@ -100,7 +92,7 @@ PT = {
     "Cancelling…": "A cancelar…",
     "Downloading the image…": "A descarregar a imagem…",
     "Georeferencing the map…": "A georreferenciar o mapa…",
-    "Show only maps with points": "Mostrar só mapas com pontos",
+    "Only with points": "Só com pontos",
     "{} · map {} of {}": "{} · mapa {} de {}",
     "Allmaps has 1 map with points.": "O Allmaps tem 1 mapa com pontos.",
     "Allmaps has {} maps with points.": "O Allmaps tem {} mapas com pontos.",
@@ -122,10 +114,27 @@ PT = {
     "Copy path": "Copiar caminho",
     "Path copied.": "Caminho copiado.",
     "Choose the points file first.": "Escolhe primeiro o ficheiro de pontos.",
-    "QGIS does not have the transformation chosen in Allmaps, so Polynomial 1 was selected.":
-        "O QGIS não tem a transformação escolhida no Allmaps, por isso foi selecionada a Polinomial 1.",
     "Annotation saved with {} points. To see it in Allmaps, open viewer.allmaps.org and drag the file to the address box.":
         "Anotação guardada com {} pontos. Para a ver no Allmaps, abre viewer.allmaps.org e arrasta o ficheiro para a caixa do endereço.",
+    "The search sends the addresses in the list to annotations.allmaps.org. View online needs no folder and gets its images from allmaps.xyz.":
+        "A procura envia os endereços da lista para annotations.allmaps.org. Ver online não precisa de pasta e usa imagens de allmaps.xyz.",
+    "Only for maps stored in Allmaps. Search Allmaps to find them.":
+        "Só para mapas guardados no Allmaps. Procura-os no Allmaps.",
+    "Filter by name": "Filtrar por nome",
+    "Collection": "Coleção",
+    "The list still shows what was opened before.":
+        "A lista ainda mostra o que estava aberto antes.",
+    "This online map was already in the project.": "Este mapa online já estava no projeto.",
+    "The Export points tab now shows this map. To go back to {}, choose it there.":
+        "O separador Exportar pontos mostra agora este mapa. Para voltares a {}, escolhe-o lá.",
+    "Checked with Polynomial 1, because Thin Plate Spline goes through every point.":
+        "Verificado com a Polinomial 1, porque a Thin Plate Spline passa por todos os pontos.",
+    "Add more points to see their error. With so few, the transformation goes through all of them.":
+        "Acrescenta pontos para veres o erro. Com tão poucos, a transformação passa por todos.",
+    "The map came with {}, but the export will use {}.":
+        "O mapa veio com {}, mas a exportação vai usar {}.",
+    "The map came with a transformation that QGIS does not have. The export will use {}.":
+        "O mapa veio com uma transformação que o QGIS não tem. A exportação vai usar {}.",
 }
 
 

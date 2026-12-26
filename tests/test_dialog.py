@@ -156,8 +156,10 @@ class WindowTest(unittest.TestCase):
                        window.online_button):
             self.assertFalse(button.isEnabled())
         window.list.setCurrentRow(1)
+        window.open_button.setFocus()
         window.open_button.click()
         self.wait()
+        self.assertIs(APP.focusWidget(), window.list)
         window.list.setFocus()
         QTest.keyClick(window.list, Qt.Key.Key_Return)
         self.wait()
@@ -168,6 +170,42 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(window.url.text(), "https://example.org/collection")
         self.assertEqual(window.list.currentRow(), 1)
         self.assertFalse(window.back_button.isVisible())
+
+    def test_failed_load_says_what_the_list_is(self):
+        def fail(url, feedback=None):
+            raise core.IiifError("{} refused this request.", "example.org")
+        self.replace(workflow, "load", fail)
+        self.assertIs(APP.focusWidget(), self.window.url)
+        self.window.load()
+        self.wait()
+        self.assertNotIn("The list still", self.window.status.text())
+        self.window._fill(maps(2))
+        self.window.load()
+        self.wait()
+        self.assertIn("The list still shows", self.window.status.text())
+
+    def test_filter(self):
+        window = self.window
+        window._show_collection(core.Collection("Maps", [
+            ("Évora, folha {}".format(i) if i % 2 else "Lisboa, folha {}".format(i),
+             "https://example.org/{}".format(i)) for i in range(30)]))
+        self.assertTrue(window.filter.isVisible())
+        window.filter.setText("EVORA 27")
+        shown = [i for i in range(30) if not window.list.item(i).isHidden()]
+        self.assertEqual(shown, [27])
+        self.assertEqual(window.list.currentRow(), 27)
+        window.filter.setText("nothing")
+        self.assertFalse(window.open_button.isEnabled())
+        window._open_entry()
+        self.assertIsNone(window.job)
+        window.filter.clear()
+        window.list.setCurrentRow(27)
+        window.open_button.click()
+        self.wait()
+        self.assertFalse(window.filter.isVisible())
+        self.assertEqual(self.loads, ["https://example.org/27"])
+        window.back_button.click()
+        self.assertEqual(window.list.currentRow(), 27)
 
     # -- searching
 
@@ -264,11 +302,26 @@ class WindowTest(unittest.TestCase):
         self.assertTrue(layer.isValid())
         self.assertIn("{z}/{x}/{y}.png%3Fa%3D1%26b%3D2", layer.source())
         self.assertEqual(self.files(), [])
+        window.online_button.click()
+        self.wait()
+        self.assertEqual(len(QgsProject.instance().mapLayers()), 1)
+        self.assertIn("already in the project", window.status.text())
         for answer in ({}, [], {"tiles": [], "bounds": []}, {"tiles": ["file:///a"], "bounds": [0] * 4}):
             self.replace(net, "get_json", lambda *_, answer=answer: answer)
             window.view_online()
             self.wait()
             self.assertEqual(window.status.text(), "Allmaps cannot show this map online.")
+
+    def test_window_fits_a_small_screen(self):
+        window = self.window
+        window._fill([core.MapItem(SERVICE.format(i), "Sheet", 30000, 30000, gcps=GCPS)
+                      for i in range(20)])
+        window.edge.setValue(30000)
+        window._message("Something went wrong. " * 8, detail="detail")
+        window.details_button.click()
+        self.spin(0.1)
+        self.assertLess(window.minimumSizeHint().height(), 600)
+        self.assertLessEqual(window.height(), 700)
 
     # -- points
 
@@ -311,7 +364,40 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(window.transformation.currentData(), "Thin Plate Spline")
         window.points.setFilePath(self.points(GCPS, {"type": "helmert"}))
         self.assertEqual(window.transformation.currentData(), "Polynomial 1")
+        self.assertIn("does not have", window.replaced.text())
         self.assertFalse(window.replaced.isHidden())
+
+    def test_looking_for_mistakes_keeps_the_transformation(self):
+        window = self.window
+        gcps = GCPS + [(4000.0, 3000.0, -8.45, 38.5)]  # the last one is off
+        window.points.setFilePath(self.points(gcps, {"type": "thinPlateSpline"}))
+        self.assertIn("Largest: point 4", window.quality.text())
+        self.assertIn("Checked with Polynomial 1", window.quality.text())
+        self.assertEqual(window.transformation.currentData(), "Thin Plate Spline")
+        self.assertTrue(window.replaced.isHidden())
+        window.transformation.setCurrentIndex(0)
+        self.assertEqual(window.replaced.text(), "The map came with Thin Plate Spline, but the "
+                                                 "export will use Polynomial 1.")
+        self.assertFalse(window.replaced.isHidden())
+
+    def test_going_back_to_an_earlier_map(self):
+        window = self.window
+        window._fill(maps(2))
+        window.download()
+        self.wait()
+        first = window.points.filePath()
+        window.list.setCurrentRow(1)
+        window.download()
+        self.wait()
+        self.assertIn("To go back to Sheet_1.jpg", window.status.text())
+        self.assertIn("Sheet_2", window.points.filePath())
+        window.image.setCurrentIndex(0)
+        self.assertEqual(window.points.filePath(), first)
+        window.copy_button.click()
+        self.assertEqual(APP.clipboard().text() + ".points", first)
+        window.points.setFilePath("")
+        self.assertEqual(window.image.currentIndex(), -1)
+        self.assertFalse(window.copy_button.isEnabled())
 
     def test_export(self):
         asked = []
@@ -349,7 +435,7 @@ class ThumbnailTest(unittest.TestCase):
         view.resize(200, 200)
         loader = thumbnails.Thumbnails(view)
         view.addItems([str(n) for n in range(50)])
-        loader.show(addresses[:49] + [""])
+        loader.show(addresses[:1] + ["file:///missing.png"] + addresses[2:49] + [""])
         view.show()
 
         def spin():
@@ -360,6 +446,9 @@ class ThumbnailTest(unittest.TestCase):
         self.assertTrue(0 < len(loader.icons) < 10, len(loader.icons))
         pixel = view.item(0).icon().pixmap(56, 56).toImage().pixelColor(28, 28)
         self.assertEqual(pixel.name(), "#ff0000")
+        self.assertEqual(loader.failed, {"file:///missing.png"})
+        frame = view.item(1).icon().pixmap(56, 56).toImage().pixelColor(28, 8)
+        self.assertNotEqual(frame.alpha(), 0)
         view.scrollToBottom()
         spin()
         self.assertIn(addresses[48], loader.icons)

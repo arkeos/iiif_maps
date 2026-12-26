@@ -1,4 +1,5 @@
 import os
+import unicodedata
 
 from qgis.core import (
     Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsFeedback,
@@ -8,8 +9,8 @@ from qgis.PyQt.QtCore import QEvent, QLocale, QSize, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QTextOption
 from qgis.PyQt.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy,
-    QSpinBox, QTabWidget, QVBoxLayout, QWidget)
+    QLabel, QLineEdit, QListWidget, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
+    QSizePolicy, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from . import core, workflow
 from .core import IiifError
@@ -24,6 +25,13 @@ COLOURS = {
 }
 FOLDER_KEY = "iiif_maps/folder"
 MUCH_MEMORY = 10 ** 9  # bytes
+LONG_LIST = 10  # rows, from which the list can be filtered
+
+
+def _plain(text):
+    """text without accents or capitals, to compare names."""
+    return "".join(c for c in unicodedata.normalize("NFD", text.casefold())
+                   if not unicodedata.combining(c))
 
 
 class Feedback(QgsFeedback):
@@ -66,7 +74,7 @@ class BridgeDialog(QDialog):
         super().__init__(parent)
         self.canvas = canvas
         self.setWindowTitle("IIIF Maps")
-        self.resize(620, 680)
+        self.resize(680, 680)
         self.items = []
         self.collection = None  # shown in the list, instead of maps
         self.parents = []  # [(address, Collection, row)] that led to the list
@@ -88,7 +96,7 @@ class BridgeDialog(QDialog):
         self.details.setReadOnly(True)
         self.details.setTabChangesFocus(True)
         self.details.setWordWrapMode(QTextOption.WrapMode.WrapAnywhere)
-        self.details.setMaximumHeight(80)
+        self.details.setMaximumHeight(60)
         self.details.setAccessibleName(tr("Technical details"))
         self.details.hide()
         self.details_button.toggled.connect(self.details.setVisible)
@@ -114,6 +122,7 @@ class BridgeDialog(QDialog):
         layout.addWidget(self.details)
         layout.addWidget(self.tabs, 1)
         layout.addWidget(self.work)
+        self.url.setFocus()
 
     # -- layout
 
@@ -133,9 +142,17 @@ class BridgeDialog(QDialog):
         self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setIconSize(QSize(56, 56))
+        self.list.setMinimumHeight(125)  # two maps
         self.thumbnails = Thumbnails(self.list)
         self.list.currentRowChanged.connect(self._update_buttons)
         self.list.itemActivated.connect(self._open_entry)
+        self.list_label = self._label("Maps", self.list)
+        self.filter = QLineEdit()
+        self.filter.setPlaceholderText(tr("Filter by name"))
+        self.filter.setAccessibleName(tr("Filter by name"))
+        self.filter.setClearButtonEnabled(True)
+        self.filter.hide()
+        self.filter.textChanged.connect(self._filter)
         self.open_button = QPushButton(tr("Open"))
         self.open_button.setAutoDefault(False)
         self.open_button.hide()
@@ -144,18 +161,21 @@ class BridgeDialog(QDialog):
         self.back_button.setAutoDefault(False)
         self.back_button.hide()
         self.back_button.clicked.connect(self._back)
-        browse = QHBoxLayout()
-        browse.addWidget(self.back_button)
-        browse.addWidget(self.open_button)
         self.search_button = QPushButton(tr("Search Allmaps for existing points"))
         notice = QLabel(
-            tr("Sends the IIIF addresses of the listed maps to annotations.allmaps.org"))
+            tr("The search sends the addresses in the list to annotations.allmaps.org. "
+               "View online needs no folder and gets its images from allmaps.xyz."))
         notice.setWordWrap(True)
-        self.only_points = QCheckBox(tr("Show only maps with points"))
+        self.only_points = QCheckBox(tr("Only with points"))
         self.only_points.hide()
         self.only_points.toggled.connect(self._filter)
         self.search_button.setAutoDefault(False)
         self.search_button.clicked.connect(self.search)
+        browse = QHBoxLayout()
+        browse.addWidget(self.back_button)
+        browse.addWidget(self.open_button)
+        browse.addWidget(self.only_points)
+        browse.addWidget(self.filter, 1)
 
         self.folder = QgsFileWidget()
         self.folder.setStorageMode(QgsFileWidget.StorageMode.GetDirectory)
@@ -184,29 +204,35 @@ class BridgeDialog(QDialog):
         self.add_button.clicked.connect(self.add_to_project)
         self.online_button = QPushButton(tr("View online"))
         self.online_button.setToolTip(
-            tr("Shows a map stored in Allmaps without downloading it. The tiles come from "
-               "allmaps.xyz."))
+            tr("Only for maps stored in Allmaps. Search Allmaps to find them."))
         self.online_button.setAutoDefault(False)
         self.online_button.clicked.connect(self.view_online)
         actions = QHBoxLayout()
         actions.addWidget(self.download_button)
         actions.addWidget(self.add_button)
-        actions.addWidget(self.online_button)
+        allmaps = QHBoxLayout()
+        allmaps.addWidget(self.search_button, 1)
+        allmaps.addWidget(self.online_button)
 
         page = QWidget()
         form = QFormLayout(page)
         form.addRow(self._label("IIIF address", self.url), row)
-        form.addRow(tr("Maps"), self.list)
         form.addRow("", browse)
-        form.addRow("", self.only_points)
-        form.addRow("", self.search_button)
+        form.addRow(self.list_label, self.list)
+        form.addRow("", allmaps)
         form.addRow("", notice)
         form.addRow(tr("Folder"), self.folder)
         form.addRow(self._label("Longest side", self.edge), size)
         form.addRow("", self.memory)
         form.addRow("", actions)
         self._update_buttons()
-        return page
+        scroll = QScrollArea()  # for small screens
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(page)
+        page.setAutoFillBackground(False)
+        scroll.viewport().setAutoFillBackground(False)
+        return scroll
 
     @staticmethod
     def _label(text, field):
@@ -222,15 +248,18 @@ class BridgeDialog(QDialog):
                          "3. Use File > Save GCP Points as, and keep the suggested name.\n"
                          "4. Export the annotation here."))
         note.setWordWrap(True)
-        self.image = QLineEdit()
-        self.image.setReadOnly(True)
+        self.image = QComboBox()  # the maps used since the window was made
         self.image.setPlaceholderText(tr("Download a map first"))
+        self.image.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.image.setEnabled(False)
+        self.image.currentIndexChanged.connect(self._image_chosen)
         self.copy_button = QPushButton(tr("Copy path"))
         self.copy_button.setAutoDefault(False)
         self.copy_button.setEnabled(False)
         self.copy_button.clicked.connect(self._copy_path)
         image = QHBoxLayout()
-        image.addWidget(self.image)
+        image.addWidget(self.image, 1)
         image.addWidget(self.copy_button)
         self.points = QgsFileWidget()
         self.points.setFilter("GCP (*.points)")
@@ -240,8 +269,8 @@ class BridgeDialog(QDialog):
         self.transformation = QComboBox()
         for name in core.TRANSFORMATIONS:
             self.transformation.addItem(tr(name), name)
-        self.replaced = QLabel(tr("QGIS does not have the transformation chosen in Allmaps, "
-                                  "so Polynomial 1 was selected."))
+        self.map_transformation = None  # the one that the map came with
+        self.replaced = QLabel()
         self.replaced.setWordWrap(True)
         self.replaced.hide()
         self.quality = QLabel()
@@ -284,7 +313,7 @@ class BridgeDialog(QDialog):
 
     # -- background work
 
-    def _run(self, function, args, done):
+    def _run(self, function, args, done, failed=None):
         if self.job:
             return
         self._clear_message()
@@ -304,7 +333,7 @@ class BridgeDialog(QDialog):
                     focused.setFocus()
                 callback(value)
             return inner
-        self.job = Job(function, args, finish(done), finish(self._failed))
+        self.job = Job(function, args, finish(done), finish(failed or self._failed))
         self.job.feedback.stage.connect(self._stage)
         self.job.feedback.progressChanged.connect(self._progress)
         QgsApplication.taskManager().addTask(self.job)
@@ -374,19 +403,23 @@ class BridgeDialog(QDialog):
 
     def _show_collection(self, collection, row=0):
         self.items, self.collection = [], collection
+        self.list_label.setText(tr("Collection"))
         self.thumbnails.clear()
         self.list.clear()
         self.list.addItems([label for label, _ in collection.entries])
         self.list.setCurrentRow(row)
         self.only_points.hide()
+        self.only_points.setChecked(False)
         self.open_button.show()
         self.back_button.setVisible(bool(self.parents))
+        self._filter()
         self._update_buttons()
 
     def _open_entry(self, *_):
         row = self.list.currentRow()
         if self.collection is None or row < 0 or self.job:
             return
+        self.list.setFocus()  # the button will be gone
         parent = (self.url.text(), self.collection, row)
         self._load(self.collection.entries[row][1], self.parents + [parent])
 
@@ -394,12 +427,14 @@ class BridgeDialog(QDialog):
         address, collection, row = self.parents.pop()
         self.url.setText(address)
         self._clear_message()
+        self.filter.clear()
         self._show_collection(collection, row)
         self.list.setFocus()
 
     def _fill(self, items, selected=None):
         """Show items. selected is the address of the image to keep selected."""
         self.items, self.collection = items, None
+        self.list_label.setText(tr("Maps"))
         self.open_button.hide()
         self.back_button.setVisible(bool(self.parents))
         self.thumbnails.clear()
@@ -419,14 +454,24 @@ class BridgeDialog(QDialog):
         self.only_points.setVisible(0 < with_points < len(items))
         self.only_points.setChecked(False)
         self.thumbnails.show([item.thumbnail for item in items])
+        self._filter()
         self._update_buttons()
 
-    def _filter(self, only_points):
-        for row, item in enumerate(self.items):
-            self.list.item(row).setHidden(only_points and not item.gcps)
-        row = self.list.currentRow()
-        if row >= 0 and self.list.item(row).isHidden():
-            self.list.setCurrentRow(next(i for i, item in enumerate(self.items) if item.gcps))
+    def _filter(self, *_):
+        self.filter.setVisible(self.list.count() > LONG_LIST)
+        words = _plain(self.filter.text()).split()
+        only_points = self.only_points.isChecked()
+        shown = []
+        for row in range(self.list.count()):
+            name = _plain(self.list.item(row).text())
+            hidden = (not all(word in name for word in words)
+                      or only_points and not self.items[row].gcps)
+            self.list.item(row).setHidden(hidden)
+            if not hidden:
+                shown.append(row)
+        if self.list.currentRow() not in shown:
+            self.list.setCurrentRow(shown[0] if shown else -1)
+        self.list.scrollToItem(self.list.currentItem())
         self.thumbnails.schedule()
 
     def load(self):
@@ -436,6 +481,7 @@ class BridgeDialog(QDialog):
         def done(items):
             self.parents = parents
             self.url.setText(address)
+            self.filter.clear()
             if isinstance(items, core.Collection):
                 self._show_collection(items)
                 self._message(tr("This is a collection with {} entries. Open one to see its "
@@ -444,7 +490,13 @@ class BridgeDialog(QDialog):
             self._fill(items)
             self._message(tr("1 map found.") if len(items) == 1
                           else tr("{} maps found.", len(items)), Qgis.MessageLevel.Info)
-        self._run(workflow.load, (address,), done)
+
+        def failed(error):
+            self._failed(error)
+            if self.list.count():
+                self.status.setText(self.status.text() + " " + tr(
+                    "The list still shows what was opened before."))
+        self._run(workflow.load, (address,), done, failed)
 
     def search(self):
         row = self.list.currentRow()
@@ -521,9 +573,17 @@ class BridgeDialog(QDialog):
                 self._message(tr("Allmaps cannot show this map online."),
                               Qgis.MessageLevel.Warning)
                 return
-            QgsProject.instance().addMapLayer(layer)
+            repeated = any(other.source() == layer.source()
+                           for other in QgsProject.instance().mapLayers().values())
+            if not repeated:
+                QgsProject.instance().addMapLayer(layer)
             self._zoom(QgsRectangle(*bounds), QgsCoordinateReferenceSystem("EPSG:4326"))
-            self._message(tr("Online map added to the project. It needs an internet connection."))
+            if repeated:
+                self._message(tr("This online map was already in the project."),
+                              Qgis.MessageLevel.Info)
+            else:
+                self._message(tr("Online map added to the project. It needs an internet "
+                                 "connection."))
         self._run(workflow.online_layer, (item,), done)
 
     def _zoom_to(self, layer):
@@ -548,11 +608,14 @@ class BridgeDialog(QDialog):
 
         def done(result):
             path, size = result
+            before = self.image.currentText()
             self.points.setFilePath(path + ".points")
             self._message(
                 (tr("Map saved, with {} points.", len(item.gcps)) if item.gcps
                  else tr("Map saved.")) + self._size_text(size) + " "
-                + tr("The next steps are in the Export points tab."))
+                + (tr("The Export points tab now shows this map. To go back to {}, choose it "
+                      "there.", before) if before
+                   else tr("The next steps are in the Export points tab.")))
 
         def work(feedback):
             path = workflow.download(item, folder, edge, feedback)
@@ -560,8 +623,11 @@ class BridgeDialog(QDialog):
         self._run(work, (), done)
 
     def _copy_path(self):
-        QgsApplication.clipboard().setText(self.image.text())
+        QgsApplication.clipboard().setText(self.image.currentData())
         self._message(tr("Path copied."), Qgis.MessageLevel.Info)
+
+    def _image_chosen(self, index):
+        self.points.setFilePath(self.image.itemData(index) + ".points")
 
     def _points_changed(self, path):
         """Show the map of these points, and start from the transformation it came with."""
@@ -578,45 +644,71 @@ class BridgeDialog(QDialog):
 
     def _update_quality(self, *_):
         path, name = self.points.filePath(), self.transformation.currentData()
+        self._update_replaced(name)
+        # Thin Plate Spline goes through every point, so it cannot show mistakes.
+        spline = name == "Thin Plate Spline"
         if not os.path.isfile(path):
             self.quality.setText(tr("Save the points in the Georeferencer to see their error."))
             return
         try:
-            fit = workflow.fit(path, name)
+            fit = workflow.fit(path, "Polynomial 1" if spline else name)
         except IiifError as error:
             self.quality.setText(tr(error.message, *error.args_))
             return
         if fit is None:
             self.quality.setText(
-                tr("Thin Plate Spline goes through every point, so mistakes do not show here. "
-                   "Try Polynomial 1 to look for them.") if name == "Thin Plate Spline"
-                else tr("Add more points to see their error. This transformation goes through "
-                        "all the points there are."))
+                tr("Add more points to see their error. With so few, the transformation goes "
+                   "through all of them."))
             return
-        self.quality.setText(tr(
+        self.quality.setText((tr("Checked with Polynomial 1, because Thin Plate Spline goes "
+                                 "through every point.") + " " if spline else "") + tr(
             "{} on average. Largest: {}. The numbers are the IDs in the Georeferencer.",
             self._metres(fit.mean),
             ", ".join(tr("point {} ({})", number, self._metres(error))
                       for number, error in fit.worst[:3])))
+
+    def _update_replaced(self, name):
+        """Tell when the export will not use the transformation that the map came with."""
+        original, exact = core.warp_transformation(self.map_transformation)
+        self.replaced.setText(
+            tr("The map came with {}, but the export will use {}.", tr(original), tr(name))
+            if exact else
+            tr("The map came with a transformation that QGIS does not have. The export will "
+               "use {}.", tr(name)))
+        self.replaced.setVisible(
+            bool(self.map_transformation) and (original != name or not exact))
 
     @staticmethod
     def _metres(value):
         return "{} m".format(QLocale().toString(value, "f", 0 if value >= 10 else 1))
 
     def _show_map_of(self, path):
-        self.replaced.hide()
+        self.map_transformation = None
         try:
             item, _ = workflow.read_sidecar(path)
         except IiifError:
-            self.image.clear()
+            self._select_image(-1)
             self.copy_button.setEnabled(False)
             return
-        image = path[:-len(".points")] if path.endswith(".points") else path
-        self.image.setText(os.path.normpath(image))
+        image = os.path.normpath(path[:-len(".points")] if path.endswith(".points") else path)
+        index = self.image.findData(image)
+        if index < 0:
+            index = self.image.count()
+            self.image.blockSignals(True)
+            self.image.addItem(os.path.basename(image), image)
+            self.image.blockSignals(False)
+            self.image.setItemData(index, image, Qt.ItemDataRole.ToolTipRole)
+            self.image.setEnabled(True)
+        self._select_image(index)
         self.copy_button.setEnabled(True)
-        name, exact = core.warp_transformation(item.transformation)
+        self.map_transformation = item.transformation
+        name, _ = core.warp_transformation(item.transformation)
         self.transformation.setCurrentIndex(self.transformation.findData(name))
-        self.replaced.setVisible(not exact)
+
+    def _select_image(self, index):
+        self.image.blockSignals(True)
+        self.image.setCurrentIndex(index)
+        self.image.blockSignals(False)
 
     def export(self):
         source = self.points.filePath()
