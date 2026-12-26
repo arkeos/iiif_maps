@@ -22,6 +22,19 @@ TRANSFORMATIONS = {
 }
 
 
+def warp_transformation(transformation):
+    """(name in TRANSFORMATIONS, whether it is the one asked for)."""
+    transformation = transformation or {}
+    kind = transformation.get("type")
+    order = (transformation.get("options") or {}).get("order", 1)
+    for name, (known, _) in TRANSFORMATIONS.items():
+        if kind == known["type"] and (
+                kind != "polynomial" or order == known["options"]["order"]):
+            return name, True
+    # Without a stated transformation, first order is the usual reading.
+    return "Polynomial 1", not kind
+
+
 class IiifError(Exception):
     """A problem to show to the user. The text is a key for i18n.tr."""
 

@@ -1,6 +1,8 @@
 import os
 
-from qgis.core import Qgis, QgsApplication, QgsFeedback, QgsSettings, QgsTask
+from qgis.core import (
+    Qgis, QgsApplication, QgsCoordinateTransform, QgsFeedback, QgsProject, QgsRasterLayer,
+    QgsSettings, QgsTask)
 from qgis.gui import QgsFileWidget
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
@@ -18,14 +20,14 @@ COLOURS = {
     Qgis.MessageLevel.Warning: "#fdecc4",
     Qgis.MessageLevel.Critical: "#f8d3cf",
 }
-FOLDER_KEY = "iiif_georef_bridge/folder"
+FOLDER_KEY = "iiif_maps/folder"
 
 
 class Job(QgsTask):
     """Runs a function in the background, then calls done in the main thread."""
 
     def __init__(self, function, args, done, failed):
-        super().__init__("IIIF Georef Bridge", QgsTask.Flag.CanCancel)
+        super().__init__("IIIF Maps", QgsTask.Flag.CanCancel)
         self.function, self.args = function, args
         self.done, self.failed = done, failed
         self.feedback = QgsFeedback()
@@ -51,9 +53,10 @@ class Job(QgsTask):
 
 
 class BridgeDialog(QDialog):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, canvas=None):
         super().__init__(parent)
-        self.setWindowTitle("IIIF Georef Bridge")
+        self.canvas = canvas
+        self.setWindowTitle("IIIF Maps")
         self.resize(620, 480)
         self.items = []
         self.job = None
@@ -107,6 +110,14 @@ class BridgeDialog(QDialog):
         self.download_button = QPushButton(tr("Download map"))
         self.download_button.setAutoDefault(False)
         self.download_button.clicked.connect(self.download)
+        self.add_button = QPushButton(tr("Add to project"))
+        self.add_button.setToolTip(
+            tr("Only for maps that already have points. Search Allmaps to find them."))
+        self.add_button.setAutoDefault(False)
+        self.add_button.clicked.connect(self.add_to_project)
+        actions = QHBoxLayout()
+        actions.addWidget(self.download_button)
+        actions.addWidget(self.add_button)
 
         page = QWidget()
         form = QFormLayout(page)
@@ -115,7 +126,7 @@ class BridgeDialog(QDialog):
         form.addRow("", self.search_button)
         form.addRow(tr("Folder"), self.folder)
         form.addRow(tr("Longest side"), self.edge)
-        form.addRow("", self.download_button)
+        form.addRow("", actions)
         self._update_buttons()
         return page
 
@@ -143,7 +154,9 @@ class BridgeDialog(QDialog):
 
     def _update_buttons(self, *_):
         self.search_button.setEnabled(bool(self.items))
-        self.download_button.setEnabled(self.list.currentRow() >= 0)
+        row = self.list.currentRow()
+        self.download_button.setEnabled(row >= 0)
+        self.add_button.setEnabled(0 <= row < len(self.items) and bool(self.items[row].gcps))
 
     # -- background work
 
@@ -213,17 +226,58 @@ class BridgeDialog(QDialog):
                               Qgis.MessageLevel.Info)
         self._run(workflow.search_allmaps, (list(self.items),), done)
 
-    def download(self):
+    def _choice(self):
+        """(map, folder) chosen in the window, or None after telling what is missing."""
         folder = self.folder.filePath()
         row = self.list.currentRow()
         if not folder:
             self._message(tr("Choose a folder first."), Qgis.MessageLevel.Warning)
-            return
+            return None
         if row < 0:
             self._message(tr("Choose a map from the list."), Qgis.MessageLevel.Warning)
-            return
+            return None
         QgsSettings().setValue(FOLDER_KEY, folder)
-        item = self.items[row]
+        return self.items[row], folder
+
+    def add_to_project(self):
+        choice = self._choice()
+        if not choice:
+            return
+        item, folder = choice
+
+        def done(result):
+            path, exact = result
+            layer = QgsRasterLayer(path, item.label or os.path.basename(path))
+            if not layer.isValid():
+                self._message(tr("The map could not be georeferenced with these points."),
+                              Qgis.MessageLevel.Warning)
+                return
+            QgsProject.instance().addMapLayer(layer)
+            self._zoom_to(layer)
+            if exact:
+                self._message(tr("Map added to the project."))
+            else:
+                self._message(tr("Map added to the project. QGIS does not have the "
+                                 "transformation chosen in Allmaps, so Polynomial 1 was used."),
+                              Qgis.MessageLevel.Warning)
+        self._run(workflow.add_to_project, (item, folder, self.edge.value()), done)
+
+    def _zoom_to(self, layer):
+        if self.canvas is None:
+            return
+        target = self.canvas.mapSettings().destinationCrs()
+        extent = layer.extent()
+        if target.isValid():
+            extent = QgsCoordinateTransform(
+                layer.crs(), target, QgsProject.instance()).transformBoundingBox(extent)
+        self.canvas.setExtent(extent)
+        self.canvas.refresh()
+
+    def download(self):
+        choice = self._choice()
+        if not choice:
+            return
+        item, folder = choice
 
         def done(path):
             QgsApplication.clipboard().setText(os.path.normpath(path))

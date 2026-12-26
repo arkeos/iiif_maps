@@ -3,7 +3,7 @@ import json
 import os
 from dataclasses import asdict
 
-from osgeo import gdal
+from osgeo import gdal, ogr, osr
 from qgis.core import (
     Qgis, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY, QgsProject)
 from qgis.PyQt.QtCore import QUrl
@@ -13,6 +13,7 @@ from .core import IiifError, MapItem
 
 ALLMAPS = "https://annotations.allmaps.org/?url="
 SIDECAR = ".iiif.json"
+GEOREF = ".georef.tif"
 # Allmaps fits its transformations in Web Mercator, so points are written in it.
 POINTS_CRS = "EPSG:3857"
 MAX_SEARCHES = 50
@@ -41,16 +42,23 @@ def search_allmaps(items, feedback=None):
             continue
         answered = True
         for item in maps:
-            item.label = labels[service] or item.label
+            item.label = _best_label(labels[service], item)
         found += maps
     if last_error and not answered:
         raise last_error
     return found
 
 
+def _best_label(label, item):
+    """The label of the list, unless it is only the identifier of the image."""
+    if not label or label == item.service.rsplit("/", 1)[-1]:
+        return item.label or label
+    return label
+
+
 def _unused_path(folder, name):
     number, path = 1, os.path.join(folder, name + ".jpg")
-    while any(os.path.exists(path + end) for end in ("", ".points", SIDECAR)):
+    while any(os.path.exists(path + end) for end in ("", ".points", SIDECAR, GEOREF)):
         number += 1
         path = os.path.join(folder, "{}_{}.jpg".format(name, number))
     return path
@@ -98,6 +106,102 @@ def download(item, folder, max_edge, feedback=None):
                           if hasattr(Qgis, "CrsWktVariant")
                           else crs.toWkt(QgsCoordinateReferenceSystem.WKT_PREFERRED), convert)
     return path
+
+
+def add_to_project(item, folder, max_edge, feedback=None):
+    """Download a map that has points and warp it. Returns (GeoTIFF path, exact).
+
+    exact is False when the transformation of the annotation had to be replaced.
+    Runs in the background, so the layer itself is added by the dialog.
+    """
+    name, exact = core.warp_transformation(item.transformation)
+    minimum = core.TRANSFORMATIONS[name][1]
+    if len(item.gcps) < minimum:
+        raise IiifError("This transformation needs at least {} points; the map has {}.",
+                        minimum, len(item.gcps))
+    path = download(item, folder, max_edge, feedback)
+    return georeference(path, name, feedback), exact
+
+
+def georeference(image_path, transformation_name, feedback=None):
+    """Warp a downloaded image with its points and mask. Returns the GeoTIFF path."""
+    item, _ = read_sidecar(image_path)
+    points = core.read_points(image_path + ".points")[1]
+    output = os.path.splitext(image_path)[0] + GEOREF
+    if feedback and feedback.isCanceled():
+        raise IiifError("Cancelled.")
+
+    def progress(*_):
+        return 0 if feedback and feedback.isCanceled() else 1
+
+    try:
+        source = _masked_copy(image_path, item)
+        source.SetGCPs([gdal.GCP(x, y, 0, px, -py) for x, y, px, py in points],
+                       _mercator().ExportToWkt())
+        order = core.TRANSFORMATIONS[transformation_name][0].get("options", {}).get("order")
+        method = {"polynomialOrder": order} if order else {"tps": True}
+        result = gdal.Warp(
+            output, source, dstSRS=POINTS_CRS, resampleAlg="bilinear", multithread=True,
+            creationOptions=["TILED=YES", "COMPRESS=DEFLATE", "BIGTIFF=IF_SAFER"],
+            callback=progress, **method)
+        if result is not None:
+            result.BuildOverviews("AVERAGE", [2, 4, 8, 16])
+    except RuntimeError:
+        result = None
+    done = result is not None
+    result = None  # closes the file
+    if not done or (feedback and feedback.isCanceled()):
+        if os.path.exists(output):
+            os.remove(output)
+        raise IiifError("Cancelled." if feedback and feedback.isCanceled()
+                        else "The map could not be georeferenced with these points.")
+    return output
+
+
+def _mercator():
+    system = osr.SpatialReference()
+    system.ImportFromEPSG(int(POINTS_CRS.split(":")[1]))
+    return system
+
+
+def _masked_copy(image_path, item):
+    """The image in memory as RGBA, transparent outside the mask of the map.
+
+    It has no geotransform on purpose: GDAL would use it instead of the points.
+    """
+    image = gdal.Open(image_path)
+    if image is None:
+        raise IiifError("The downloaded file is not an image that QGIS can read.")
+    width, height = image.RasterXSize, image.RasterYSize
+    copy = gdal.GetDriverByName("MEM").Create("", width, height, 4, gdal.GDT_Byte)
+    for band in range(1, 4):  # a grey image repeats its only band
+        data = image.GetRasterBand(band if image.RasterCount >= 3 else 1)
+        copy.GetRasterBand(band).WriteRaster(
+            0, 0, width, height, data.ReadRaster(0, 0, width, height, buf_type=gdal.GDT_Byte))
+        copy.GetRasterBand(band).SetColorInterpretation(gdal.GCI_RedBand + band - 1)
+    alpha = copy.GetRasterBand(4)
+    alpha.SetColorInterpretation(gdal.GCI_AlphaBand)
+    if not item.mask:
+        alpha.Fill(255)
+        return copy
+    fx, fy = width / item.width, height / item.height
+    ring = ogr.Geometry(ogr.wkbLinearRing)
+    for x, y in item.mask:
+        ring.AddPoint_2D(x * fx, y * fy)
+    ring.CloseRings()
+    polygon = ogr.Geometry(ogr.wkbPolygon)
+    polygon.AddGeometry(ring)
+    # GDAL 3.11 merged the "Memory" vector driver into "MEM".
+    driver = "MEM" if int(gdal.VersionInfo()) >= 3110000 else "Memory"
+    shapes = ogr.GetDriverByName(driver).CreateDataSource("mask")
+    layer = shapes.CreateLayer("mask", _mercator())
+    feature = ogr.Feature(layer.GetLayerDefn())
+    feature.SetGeometry(polygon)
+    layer.CreateFeature(feature)
+    # The same system on both sides, so GDAL burns the pixel coordinates as they are.
+    copy.SetProjection(_mercator().ExportToWkt())
+    gdal.RasterizeLayer(copy, [4], layer, burn_values=[255])
+    return copy
 
 
 def _transform(source, target):

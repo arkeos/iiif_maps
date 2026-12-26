@@ -5,10 +5,10 @@ from qgis.PyQt.QtWidgets import QAction
 
 from .i18n import tr
 
-MENU = "IIIF Georef Bridge"
+MENU = "IIIF Maps"
 
 
-class IiifGeorefBridge:
+class IiifMaps:
     def __init__(self, iface):
         self.iface = iface
         self.action = None
@@ -32,7 +32,7 @@ class IiifGeorefBridge:
     def show(self):
         if self.dialog is None:
             from .dialog import BridgeDialog
-            self.dialog = BridgeDialog(self.iface.mainWindow())
+            self.dialog = BridgeDialog(self.iface.mainWindow(), self.iface.mapCanvas())
         self.dialog.show()
         self.dialog.raise_()
         self.dialog.activateWindow()

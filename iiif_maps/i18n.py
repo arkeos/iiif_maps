@@ -17,6 +17,17 @@ PT = {
     "Longest side": "Lado maior",
     " px": " px",
     "Download map": "Descarregar mapa",
+    "Add to project": "Adicionar ao projeto",
+    "Only for maps that already have points. Search Allmaps to find them.":
+        "Só para mapas que já têm pontos. Procura-os no Allmaps.",
+    "Map added to the project.": "Mapa adicionado ao projeto.",
+    "Map added to the project. QGIS does not have the transformation chosen in Allmaps, so Polynomial 1 was used.":
+        "Mapa adicionado ao projeto. O QGIS não tem a transformação escolhida no Allmaps, por isso foi usada a Polinomial 1.",
+    "The map could not be georeferenced with these points.":
+        "Não foi possível georreferenciar o mapa com estes pontos.",
+    "This transformation needs at least {} points; the map has {}.":
+        "Esta transformação precisa de pelo menos {} pontos; o mapa tem {}.",
+    "Cancelled.": "Cancelado.",
     "Points file": "Ficheiro de pontos",
     "Points saved in the Georeferencer": "Pontos guardados no Georreferenciador",
     "Transformation": "Transformação",
