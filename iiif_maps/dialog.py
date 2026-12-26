@@ -1,10 +1,10 @@
 import os
 
 from qgis.core import (
-    Qgis, QgsApplication, QgsCoordinateTransform, QgsFeedback, QgsProject, QgsRasterLayer,
-    QgsSettings, QgsTask)
+    Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsFeedback,
+    QgsProject, QgsRasterLayer, QgsRectangle, QgsSettings, QgsTask)
 from qgis.gui import QgsFileWidget
-from qgis.PyQt.QtCore import Qt, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QLocale, QSize, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QTextOption
 from qgis.PyQt.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
@@ -14,6 +14,7 @@ from qgis.PyQt.QtWidgets import (
 from . import core, workflow
 from .core import IiifError
 from .i18n import tr
+from .thumbnails import Thumbnails
 
 COLOURS = {
     Qgis.MessageLevel.Info: "#dcecf9",
@@ -22,6 +23,7 @@ COLOURS = {
     Qgis.MessageLevel.Critical: "#f8d3cf",
 }
 FOLDER_KEY = "iiif_maps/folder"
+MUCH_MEMORY = 10 ** 9  # bytes
 
 
 class Feedback(QgsFeedback):
@@ -64,8 +66,10 @@ class BridgeDialog(QDialog):
         super().__init__(parent)
         self.canvas = canvas
         self.setWindowTitle("IIIF Maps")
-        self.resize(620, 480)
+        self.resize(620, 680)
         self.items = []
+        self.collection = None  # shown in the list, instead of maps
+        self.parents = []  # [(address, Collection, row)] that led to the list
         self.job = None
 
         self.status = QLabel(self)
@@ -127,7 +131,22 @@ class BridgeDialog(QDialog):
 
         self.list = QListWidget()
         self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setIconSize(QSize(56, 56))
+        self.thumbnails = Thumbnails(self.list)
         self.list.currentRowChanged.connect(self._update_buttons)
+        self.list.itemActivated.connect(self._open_entry)
+        self.open_button = QPushButton(tr("Open"))
+        self.open_button.setAutoDefault(False)
+        self.open_button.hide()
+        self.open_button.clicked.connect(self._open_entry)
+        self.back_button = QPushButton(tr("Back to the collection"))
+        self.back_button.setAutoDefault(False)
+        self.back_button.hide()
+        self.back_button.clicked.connect(self._back)
+        browse = QHBoxLayout()
+        browse.addWidget(self.back_button)
+        browse.addWidget(self.open_button)
         self.search_button = QPushButton(tr("Search Allmaps for existing points"))
         notice = QLabel(
             tr("Sends the IIIF addresses of the listed maps to annotations.allmaps.org"))
@@ -151,6 +170,10 @@ class BridgeDialog(QDialog):
         size = QHBoxLayout()
         size.addWidget(self.edge, 1)
         size.addWidget(self.original)
+        self.memory = QLabel()
+        self.memory.setWordWrap(True)
+        self.memory.hide()
+        self.edge.valueChanged.connect(self._update_memory)
         self.download_button = QPushButton(tr("Download map"))
         self.download_button.setAutoDefault(False)
         self.download_button.clicked.connect(self.download)
@@ -159,19 +182,28 @@ class BridgeDialog(QDialog):
             tr("Only for maps that already have points. Search Allmaps to find them."))
         self.add_button.setAutoDefault(False)
         self.add_button.clicked.connect(self.add_to_project)
+        self.online_button = QPushButton(tr("View online"))
+        self.online_button.setToolTip(
+            tr("Shows a map stored in Allmaps without downloading it. The tiles come from "
+               "allmaps.xyz."))
+        self.online_button.setAutoDefault(False)
+        self.online_button.clicked.connect(self.view_online)
         actions = QHBoxLayout()
         actions.addWidget(self.download_button)
         actions.addWidget(self.add_button)
+        actions.addWidget(self.online_button)
 
         page = QWidget()
         form = QFormLayout(page)
         form.addRow(self._label("IIIF address", self.url), row)
         form.addRow(tr("Maps"), self.list)
+        form.addRow("", browse)
         form.addRow("", self.only_points)
         form.addRow("", self.search_button)
         form.addRow("", notice)
         form.addRow(tr("Folder"), self.folder)
         form.addRow(self._label("Longest side", self.edge), size)
+        form.addRow("", self.memory)
         form.addRow("", actions)
         self._update_buttons()
         return page
@@ -212,6 +244,10 @@ class BridgeDialog(QDialog):
                                   "so Polynomial 1 was selected."))
         self.replaced.setWordWrap(True)
         self.replaced.hide()
+        self.quality = QLabel()
+        self.quality.setWordWrap(True)
+        self.quality.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.transformation.currentIndexChanged.connect(self._update_quality)
         self.export_button = QPushButton(tr("Export annotation…"))
         self.export_button.setAutoDefault(False)
         self.export_button.clicked.connect(self.export)
@@ -222,17 +258,29 @@ class BridgeDialog(QDialog):
         form.addRow(tr("Points file"), self.points)
         form.addRow(tr("Transformation"), self.transformation)
         form.addRow("", self.replaced)
+        form.addRow(tr("Error of the points"), self.quality)
         form.addRow("", self.export_button)
         return page
 
     def _update_buttons(self, *_):
         self.search_button.setEnabled(bool(self.items))
         row = self.list.currentRow()
-        self.download_button.setEnabled(row >= 0)
         item = self.items[row] if 0 <= row < len(self.items) else None
+        self.open_button.setEnabled(row >= 0)
+        self.download_button.setEnabled(item is not None)
+        self.online_button.setEnabled(bool(item and item.allmaps_id))
         self.add_button.setEnabled(bool(item and item.gcps))
         self.original.setText(tr("Original: {} × {} px", item.width, item.height)
                               if item and item.width and item.height else "")
+        self._update_memory()
+
+    def _update_memory(self, *_):
+        row = self.list.currentRow()
+        needed = (workflow.memory_needed(self.items[row], self.edge.value())
+                  if 0 <= row < len(self.items) and self.items[row].gcps else 0)
+        self.memory.setText(tr("Add to project needs about {} GB of memory at this size.",
+                               QLocale().toString(needed / 10 ** 9, "f", 1)))
+        self.memory.setVisible(needed > MUCH_MEMORY)
 
     # -- background work
 
@@ -324,9 +372,37 @@ class BridgeDialog(QDialog):
 
     # -- actions
 
+    def _show_collection(self, collection, row=0):
+        self.items, self.collection = [], collection
+        self.thumbnails.clear()
+        self.list.clear()
+        self.list.addItems([label for label, _ in collection.entries])
+        self.list.setCurrentRow(row)
+        self.only_points.hide()
+        self.open_button.show()
+        self.back_button.setVisible(bool(self.parents))
+        self._update_buttons()
+
+    def _open_entry(self, *_):
+        row = self.list.currentRow()
+        if self.collection is None or row < 0 or self.job:
+            return
+        parent = (self.url.text(), self.collection, row)
+        self._load(self.collection.entries[row][1], self.parents + [parent])
+
+    def _back(self):
+        address, collection, row = self.parents.pop()
+        self.url.setText(address)
+        self._clear_message()
+        self._show_collection(collection, row)
+        self.list.setFocus()
+
     def _fill(self, items, selected=None):
         """Show items. selected is the address of the image to keep selected."""
-        self.items = items
+        self.items, self.collection = items, None
+        self.open_button.hide()
+        self.back_button.setVisible(bool(self.parents))
+        self.thumbnails.clear()
         self.list.clear()
         services = [item.service for item in items]
         for number, item in enumerate(items):
@@ -336,11 +412,13 @@ class BridgeDialog(QDialog):
                 label = tr("{} · map {} of {}", label,
                            services[:number + 1].count(item.service), count)
             self.list.addItem(tr("{} ({} points)", label, len(item.gcps)) if item.gcps else label)
+            self.list.item(number).setToolTip(self.list.item(number).text())
         if items:
             self.list.setCurrentRow(services.index(selected) if selected in services else 0)
         with_points = sum(bool(item.gcps) for item in items)
         self.only_points.setVisible(0 < with_points < len(items))
         self.only_points.setChecked(False)
+        self.thumbnails.show([item.thumbnail for item in items])
         self._update_buttons()
 
     def _filter(self, only_points):
@@ -349,13 +427,24 @@ class BridgeDialog(QDialog):
         row = self.list.currentRow()
         if row >= 0 and self.list.item(row).isHidden():
             self.list.setCurrentRow(next(i for i, item in enumerate(self.items) if item.gcps))
+        self.thumbnails.schedule()
 
     def load(self):
+        self._load(self.url.text(), [])
+
+    def _load(self, address, parents):
         def done(items):
+            self.parents = parents
+            self.url.setText(address)
+            if isinstance(items, core.Collection):
+                self._show_collection(items)
+                self._message(tr("This is a collection with {} entries. Open one to see its "
+                                 "maps.", len(items.entries)), Qgis.MessageLevel.Info)
+                return
             self._fill(items)
             self._message(tr("1 map found.") if len(items) == 1
                           else tr("{} maps found.", len(items)), Qgis.MessageLevel.Info)
-        self._run(workflow.load, (self.url.text(),), done)
+        self._run(workflow.load, (address,), done)
 
     def search(self):
         row = self.list.currentRow()
@@ -422,14 +511,31 @@ class BridgeDialog(QDialog):
                          width, height) if limited
                       else tr("Size: {} × {} px.", width, height))
 
+    def view_online(self):
+        item = self.items[self.list.currentRow()]
+
+        def done(result):
+            address, bounds = result
+            layer = QgsRasterLayer(address, item.label or item.allmaps_id, "wms")
+            if not layer.isValid():
+                self._message(tr("Allmaps cannot show this map online."),
+                              Qgis.MessageLevel.Warning)
+                return
+            QgsProject.instance().addMapLayer(layer)
+            self._zoom(QgsRectangle(*bounds), QgsCoordinateReferenceSystem("EPSG:4326"))
+            self._message(tr("Online map added to the project. It needs an internet connection."))
+        self._run(workflow.online_layer, (item,), done)
+
     def _zoom_to(self, layer):
+        self._zoom(layer.extent(), layer.crs())
+
+    def _zoom(self, extent, crs):
         if self.canvas is None:
             return
         target = self.canvas.mapSettings().destinationCrs()
-        extent = layer.extent()
         if target.isValid():
             extent = QgsCoordinateTransform(
-                layer.crs(), target, QgsProject.instance()).transformBoundingBox(extent)
+                crs, target, QgsProject.instance()).transformBoundingBox(extent)
         self.canvas.setExtent(extent)
         self.canvas.refresh()
 
@@ -459,6 +565,45 @@ class BridgeDialog(QDialog):
 
     def _points_changed(self, path):
         """Show the map of these points, and start from the transformation it came with."""
+        try:
+            self._show_map_of(path)
+        finally:
+            self._update_quality()
+
+    def changeEvent(self, event):
+        # The points may have been saved again in the Georeferencer.
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self._update_quality()
+        super().changeEvent(event)
+
+    def _update_quality(self, *_):
+        path, name = self.points.filePath(), self.transformation.currentData()
+        if not os.path.isfile(path):
+            self.quality.setText(tr("Save the points in the Georeferencer to see their error."))
+            return
+        try:
+            fit = workflow.fit(path, name)
+        except IiifError as error:
+            self.quality.setText(tr(error.message, *error.args_))
+            return
+        if fit is None:
+            self.quality.setText(
+                tr("Thin Plate Spline goes through every point, so mistakes do not show here. "
+                   "Try Polynomial 1 to look for them.") if name == "Thin Plate Spline"
+                else tr("Add more points to see their error. This transformation goes through "
+                        "all the points there are."))
+            return
+        self.quality.setText(tr(
+            "{} on average. Largest: {}. The numbers are the IDs in the Georeferencer.",
+            self._metres(fit.mean),
+            ", ".join(tr("point {} ({})", number, self._metres(error))
+                      for number, error in fit.worst[:3])))
+
+    @staticmethod
+    def _metres(value):
+        return "{} m".format(QLocale().toString(value, "f", 0 if value >= 10 else 1))
+
+    def _show_map_of(self, path):
         self.replaced.hide()
         try:
             item, _ = workflow.read_sidecar(path)

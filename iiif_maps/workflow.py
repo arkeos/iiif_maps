@@ -1,5 +1,6 @@
 """The plugin's actions, without any user interface."""
 import json
+import math
 import os
 from dataclasses import asdict, dataclass
 
@@ -12,6 +13,7 @@ from . import core, net
 from .core import NOT_IIIF, IiifError, MapItem
 
 ALLMAPS = "https://annotations.allmaps.org/?url="
+TILES = "https://allmaps.xyz/maps/{}/tiles.json"
 SIDECAR = ".iiif.json"
 GEOREF = ".georef.tif"
 # Allmaps fits its transformations in Web Mercator, so points are written in it.
@@ -28,6 +30,13 @@ class Search:
     answered: int  # images that Allmaps gave an answer for
     total: int
     detail: str = ""
+
+
+@dataclass
+class Fit:
+    """How well a transformation follows the points, in metres on the ground."""
+    mean: float  # root mean square
+    worst: list  # [(number of the point, error)], largest first
 
 
 def _stage(feedback, text):
@@ -140,6 +149,32 @@ def download(item, folder, max_edge, feedback=None):
         remove_download(path)
         raise
     return path
+
+
+def memory_needed(item, max_edge):
+    """Bytes that add_to_project() needs for the image, which it opens as RGBA."""
+    longest = max(item.width, item.height)
+    if not longest:
+        return 4 * max_edge * max_edge
+    scale = min(1.0, max_edge / longest)
+    return int(4 * item.width * scale * item.height * scale)
+
+
+def online_layer(item, feedback=None):
+    """(QGIS address of the map tiles made by Allmaps, bounds in degrees)."""
+    data = net.get_json(TILES.format(item.allmaps_id), feedback)
+    try:
+        tiles = data["tiles"][0]
+        bounds = [float(v) for v in data["bounds"]]
+        highest = int(data.get("maxzoom", 22))
+        if not tiles.startswith("https://") or len(bounds) != 4:
+            raise ValueError
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        raise IiifError("Allmaps cannot show this map online.")
+    # The server makes both, and some QGIS packages come without WebP.
+    tiles = tiles.replace("{y}.webp", "{y}.png")
+    address = bytes(QUrl.toPercentEncoding(tiles, b"{}:/")).decode()
+    return "type=xyz&zmin=0&zmax={}&url={}".format(highest, address), bounds
 
 
 def remove_download(path):
@@ -310,25 +345,62 @@ def read_sidecar(points_path):
                         "Download the map with this plugin first.")
 
 
-def annotation(points_path, transformation_name):
-    """(annotation, number of points) of a QGIS .points file."""
+def _checked_points(points_path, transformation_name):
+    """(map, points as (px, py, lon, lat) on the full image, their numbers)."""
     item, image = read_sidecar(points_path)
     try:
-        crs_text, points = core.read_points(points_path)
+        crs_text, points, numbers = core.read_points(points_path)
     except (OSError, UnicodeDecodeError):
         raise IiifError("The points file could not be read.")
     crs = QgsCoordinateReferenceSystem(crs_text) if crs_text else QgsCoordinateReferenceSystem()
     if not crs.isValid():
         raise IiifError("The points file has no coordinate system. "
                         "Save the points again in the Georeferencer.")
-    transformation, minimum = core.TRANSFORMATIONS[transformation_name]
+    minimum = core.TRANSFORMATIONS[transformation_name][1]
     if len(points) < minimum:
         raise IiifError("This transformation needs at least {} points; the file has {}.",
                         minimum, len(points))
     convert = _transform(crs, QgsCoordinateReferenceSystem("EPSG:4326"))
     fx, fy = item.width / image["width"], item.height / image["height"]
     gcps = [(sx * fx, -sy * fy, *convert(mx, my)) for mx, my, sx, sy in points]
+    return item, gcps, numbers
+
+
+def annotation(points_path, transformation_name):
+    """(annotation, number of points) of a QGIS .points file."""
+    item, gcps, _ = _checked_points(points_path, transformation_name)
+    transformation = core.TRANSFORMATIONS[transformation_name][0]
     return core.build_annotation(item, gcps, transformation), len(gcps)
+
+
+def fit(points_path, transformation_name):
+    """Fit of the points, or None when the transformation goes through all of them."""
+    item, gcps, numbers = _checked_points(points_path, transformation_name)
+    transformation, minimum = core.TRANSFORMATIONS[transformation_name]
+    if transformation["type"] == "thinPlateSpline" or len(gcps) <= minimum:
+        return None
+    convert = _transform(QgsCoordinateReferenceSystem("EPSG:4326"),
+                         QgsCoordinateReferenceSystem(POINTS_CRS))
+    targets = [convert(lon, lat) for _, _, lon, lat in gcps]
+    source = gdal.GetDriverByName("MEM").Create("", item.width, item.height, 1)
+    source.SetGCPs([gdal.GCP(x, y, 0, px, py)
+                    for (px, py, _, _), (x, y) in zip(gcps, targets)], _mercator().ExportToWkt())
+    try:
+        transformer = gdal.Transformer(source, None, [
+            "METHOD=GCP_POLYNOMIAL",
+            "MAX_GCP_ORDER={}".format(transformation["options"]["order"])])
+        placed = [transformer.TransformPoint(0, px, py) for px, py, _, _ in gcps]
+    except (RuntimeError, ValueError):
+        placed = [(0, None)]
+    if not all(ok for ok, _ in placed):
+        raise IiifError("The map could not be georeferenced with these points.")
+    errors = []
+    for number, (_, place), (x, y), (_, _, _, lat) in zip(numbers, placed, targets, gcps):
+        # Web Mercator stretches distances away from the equator.
+        errors.append((number, math.hypot(place[0] - x, place[1] - y)
+                       * math.cos(math.radians(lat))))
+    mean = math.sqrt(sum(e * e for _, e in errors) / len(errors))
+    return Fit(mean, sorted(errors, key=lambda e: -e[1]))
 
 
 def write_annotation(content, output_path):

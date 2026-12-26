@@ -15,6 +15,9 @@ PRESENTATION_CONTEXT = "http://iiif.io/api/presentation/3/context.json"
 NOT_IIIF = ("This address did not return a IIIF document. "
             "On the library's page, look for the IIIF or manifest link.")
 
+ALLMAPS_MAPS = "https://annotations.allmaps.org/maps/"
+THUMBNAIL = 150  # pixels
+
 # label -> (IIIF transformation, minimum number of points)
 TRANSFORMATIONS = {
     "Polynomial 1": ({"type": "polynomial", "options": {"order": 1}}, 3),
@@ -59,6 +62,15 @@ class MapItem:
     gcps: list = field(default_factory=list)  # [(px, py, lon, lat)]
     transformation: dict = None
     mask: list = None  # [(px, py)]
+    allmaps_id: str = ""  # of a map that is stored in Allmaps
+    thumbnail: str = ""  # address of a small image
+
+
+@dataclass
+class Collection:
+    """A list of manifests, or of other collections, to choose from."""
+    label: str
+    entries: list  # [(label, address)]
 
 
 def _as_list(value):
@@ -146,7 +158,48 @@ def _item_from_canvas(canvas, label=""):
         width=int(service.get("width") or resource.get("width") or 0),
         height=int(service.get("height") or resource.get("height") or 0),
         service_type=_service_type(service),
+        thumbnail=_canvas_thumbnail(canvas) or thumbnail_url(service, resource),
     )
+
+
+def _canvas_thumbnail(canvas):
+    """The small image that the library chose, or ''."""
+    for image in _as_list(canvas.get("thumbnail")):
+        # Some libraries give the full image here, which is too much for a list.
+        if not (isinstance(image, dict) and (image.get("width") or 0) > 1000):
+            address = _id(image)
+            if address.startswith(("http://", "https://")):
+                return address
+    return ""
+
+
+def thumbnail_url(service, resource=None):
+    """A small version of the image, or '' when the server cannot make one."""
+    base = _id(service).rstrip("/")
+    if not base or any("level0" in str(p) for p in _as_list(service.get("profile"))):
+        return ""
+    width = service.get("width") or (resource or {}).get("width")
+    height = service.get("height") or (resource or {}).get("height")
+    if not (width and height):
+        return "{}/full/{},/0/{}.jpg".format(
+            base, THUMBNAIL, "native" if _service_type(service) == "ImageService1" else "default")
+    return image_url(dict(service, width=width, height=height), THUMBNAIL)
+
+
+def parse_collection(data):
+    """Collection from IIIF 2 (manifests, collections, members) or 3 (items)."""
+    entries = []
+    for key in ("items", "members", "collections", "manifests"):
+        for entry in _as_list(data.get(key)):
+            address = _id(entry)
+            if address and _type(entry) in (
+                    "", "Manifest", "sc:Manifest", "Collection", "sc:Collection"):
+                entries.append((label_text(entry.get("label")) if isinstance(entry, dict) else "",
+                                address))
+    if not entries:
+        raise IiifError("This collection has no manifests.")
+    return Collection(label_text(data.get("label")),
+                      [(label or address, address) for label, address in entries])
 
 
 def parse_manifest(data):
@@ -213,7 +266,12 @@ def parse_annotation(annotation):
         size = source if isinstance(source, dict) else {}
         item = MapItem(address, label, int(size.get("width") or 0), int(size.get("height") or 0),
                        _service_type(service) if isinstance(service, dict) else "ImageService2")
+        item.thumbnail = thumbnail_url(dict(service if isinstance(service, dict) else {},
+                                            id=address, type=item.service_type), size)
 
+    if _id(annotation).startswith(ALLMAPS_MAPS):
+        # Without a version, which some addresses carry after an @.
+        item.allmaps_id = re.match(r"\w*", _id(annotation)[len(ALLMAPS_MAPS):]).group()
     body = annotation.get("body") or {}
     for feature in _as_list(body.get("features")):
         props = feature.get("properties") or {}
@@ -229,7 +287,7 @@ def parse_annotation(annotation):
 
 
 def parse_resource(data):
-    """List of MapItem from any supported IIIF JSON document."""
+    """List of MapItem, or a Collection, from any supported IIIF JSON document."""
     if isinstance(data, list):
         data = {"type": "AnnotationPage", "items": data}
     if not isinstance(data, dict):
@@ -246,7 +304,7 @@ def parse_resource(data):
     if kind in ("Manifest", "sc:Manifest"):
         return parse_manifest(data)
     if kind in ("Collection", "sc:Collection"):
-        raise IiifError("This is a collection. Open one of its manifests instead.")
+        return parse_collection(data)
     if kind in ("Canvas", "sc:Canvas"):
         item = _item_from_canvas(data)
         if item:
@@ -254,7 +312,8 @@ def parse_resource(data):
     if data.get("width") and data.get("height") and _id(data):
         address = _id(data).rstrip("/")
         return [MapItem(address, address.rsplit("/", 1)[-1], int(data["width"]),
-                        int(data["height"]), _service_type(data))]
+                        int(data["height"]), _service_type(data),
+                        thumbnail=thumbnail_url(data))]
     raise IiifError(NOT_IIIF)
 
 
@@ -317,24 +376,27 @@ def write_points(path, gcps, factor_x, factor_y, crs_wkt, to_map):
 
 
 def read_points(path):
-    """(CRS definition or '', [(map x, map y, source x, source y)]), enabled points only."""
+    """(CRS definition or '', points, their numbers), enabled points only.
+
+    A point is (map x, map y, source x, source y). Its number is the ID that the
+    Georeferencer shows, which starts at 0 and counts disabled points too.
+    """
     with open(path, encoding="utf-8-sig") as handle:
         lines = handle.read().splitlines()
     crs = ""
     if lines and lines[0].startswith("#CRS:"):
         crs = lines.pop(0)[5:].strip()
-    points = []
-    for row in csv.reader(lines[1:]):
-        if not row:
-            continue
+    points, numbers = [], []
+    for number, row in enumerate(r for r in csv.reader(lines[1:]) if r):
         try:
             if len(row) > 4 and int(float(row[4])) == 0:
                 continue
             map_x, map_y, source_x, source_y = (float(v) for v in row[:4])
             points.append((map_x, map_y, source_x, source_y))
+            numbers.append(number)
         except ValueError:
             raise IiifError("The points file could not be read.")
-    return crs, points
+    return crs, points, numbers
 
 
 def build_annotation(item, gcps, transformation):

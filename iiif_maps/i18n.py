@@ -49,8 +49,29 @@ PT = {
     "This annotation does not say which image it belongs to.":
         "Esta anotação não indica a que imagem pertence.",
     "No georeferenced maps were found.": "Não foram encontrados mapas georreferenciados.",
-    "This is a collection. Open one of its manifests instead.":
-        "Isto é uma coleção. Abre antes um dos seus manifestos.",
+    "This collection has no manifests.": "Esta coleção não tem manifestos.",
+    "This is a collection with {} entries. Open one to see its maps.":
+        "Isto é uma coleção com {} entradas. Abre uma para veres os seus mapas.",
+    "Open": "Abrir",
+    "Back to the collection": "Voltar à coleção",
+    "View online": "Ver online",
+    "Shows a map stored in Allmaps without downloading it. The tiles come from allmaps.xyz.":
+        "Mostra um mapa guardado no Allmaps sem o descarregar. As imagens vêm de allmaps.xyz.",
+    "Allmaps cannot show this map online.": "O Allmaps não consegue mostrar este mapa online.",
+    "Online map added to the project. It needs an internet connection.":
+        "Mapa online adicionado ao projeto. Precisa de ligação à internet.",
+    "Add to project needs about {} GB of memory at this size.":
+        "Com este tamanho, Adicionar ao projeto precisa de cerca de {} GB de memória.",
+    "Error of the points": "Erro dos pontos",
+    "Save the points in the Georeferencer to see their error.":
+        "Guarda os pontos no Georreferenciador para veres o erro.",
+    "Thin Plate Spline goes through every point, so mistakes do not show here. Try Polynomial 1 to look for them.":
+        "A Thin Plate Spline passa por todos os pontos, por isso os enganos não aparecem aqui. Experimenta a Polinomial 1 para os procurar.",
+    "Add more points to see their error. This transformation goes through all the points there are.":
+        "Acrescenta pontos para veres o erro. Esta transformação passa por todos os que existem.",
+    "{} on average. Largest: {}. The numbers are the IDs in the Georeferencer.":
+        "{} em média. Maiores: {}. Os números são os ID do Georreferenciador.",
+    "point {} ({})": "ponto {} ({})",
     "Enter an address that starts with http:// or https://.":
         "Escreve um endereço que comece por http:// ou https://.",
     "The points file could not be read.": "Não foi possível ler o ficheiro de pontos.",
