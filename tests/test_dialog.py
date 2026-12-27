@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import time
+import types
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,6 +30,7 @@ APP = QgsApplication([], True)
 APP.initQgis()
 QgsSettings().setValue("locale/userLocale", "en_US")
 
+REAL_GET_JSON = net.get_json  # the tests of the window replace it
 SERVICE = "https://example.org/iiif/{}"
 GCPS = [(1000.0, 1000.0, -9.0, 39.0), (7000.0, 1000.0, -8.0, 39.0),
         (1000.0, 5000.0, -9.0, 38.0), (7000.0, 5000.0, -8.0, 38.0)]
@@ -393,11 +395,67 @@ class WindowTest(unittest.TestCase):
         self.assertIn("Sheet_2", window.points.filePath())
         window.image.setCurrentIndex(0)
         self.assertEqual(window.points.filePath(), first)
-        window.copy_button.click()
+        opened = []
+        window.georef_button.click()  # there is no Georeferencer outside QGIS itself
         self.assertEqual(APP.clipboard().text() + ".points", first)
+        self.assertIn("could not be opened", window.status.text())
+        window.georeferencer = types.SimpleNamespace(open=lambda path: opened.append(path) or True)
+        window.georef_button.click()
+        self.assertEqual(opened, [window.image.currentData()])
+        self.assertTrue(window.status.isHidden())
+        os.remove(opened[0])
+        window.georef_button.click()
+        self.assertIn("Download the map again", window.status.text())
         window.points.setFilePath("")
         self.assertEqual(window.image.currentIndex(), -1)
-        self.assertFalse(window.copy_button.isEnabled())
+        self.assertFalse(window.georef_button.isEnabled())
+
+    def test_collection_in_pages(self):
+        window = self.window
+        pages = {"1": core.Collection("Maps", [("A", "a"), ("B", "b")], "2"),
+                 "2": core.Collection("Maps", [("C", "c")])}
+        self.replace(workflow, "load", lambda url, feedback=None: pages[url])
+        window.url.setText("1")
+        window.load()
+        self.wait()
+        self.assertEqual(self.rows(), ["A", "B", "Next page…"])
+        window.list.setCurrentRow(2)
+        window.filter.setText("a")
+        self.assertEqual([window.list.item(i).isHidden() for i in range(3)], [False, True, False])
+        window.list.setCurrentRow(2)
+        window._open_entry()
+        self.wait()
+        self.assertEqual(self.rows(), ["C"])
+        window._back()
+        self.assertEqual(window.list.currentRow(), 2)
+
+    def test_saved_manifest(self):
+        path = os.path.join(self.folder, "manifest.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"id": SERVICE.format(1), "type": "ImageService3", "width": 10,
+                       "height": 10}, handle)
+        self.assertEqual(net.get_iiif(path)["width"], 10)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("<!DOCTYPE html>")
+        with self.assertRaises(core.IiifError):
+            net.get_iiif(path)
+
+    def test_web_page_instead_of_a_document(self):
+        self.replace(net, "get_json", REAL_GET_JSON)
+        self.replace(net, "get", lambda url, feedback=None: b"\n<!DOCTYPE html>")
+        with self.assertRaises(core.IiifError) as caught:
+            net.get_iiif("https://example.org/viewer")
+        self.assertIn("example.org answered with a web page", str(caught.exception))
+
+    def test_refused_document(self):
+        def refuse(url, feedback=None):
+            error = core.IiifError("{} does not allow access to this address.", "example.org")
+            error.status = 403
+            raise error
+        self.replace(net, "get_json", refuse)
+        with self.assertRaises(core.IiifError) as caught:
+            net.get_iiif("https://example.org/manifest.json")
+        self.assertIn("save the page there as a .json file", str(caught.exception))
 
     def test_export(self):
         asked = []

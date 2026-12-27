@@ -32,7 +32,9 @@ class IiifMaps:
     def show(self):
         if self.dialog is None:
             from .dialog import BridgeDialog
-            self.dialog = BridgeDialog(self.iface.mainWindow(), self.iface.mapCanvas())
+            from .georeferencer import Georeferencer
+            self.dialog = BridgeDialog(
+                self.iface.mainWindow(), self.iface.mapCanvas(), Georeferencer(self.iface))
         self.dialog.show()
         self.dialog.raise_()
         self.dialog.activateWindow()

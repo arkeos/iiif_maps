@@ -70,9 +70,10 @@ class Job(QgsTask):
 
 
 class BridgeDialog(QDialog):
-    def __init__(self, parent=None, canvas=None):
+    def __init__(self, parent=None, canvas=None, georeferencer=None):
         super().__init__(parent)
         self.canvas = canvas
+        self.georeferencer = georeferencer
         self.setWindowTitle("IIIF Maps")
         self.resize(680, 680)
         self.items = []
@@ -134,9 +135,14 @@ class BridgeDialog(QDialog):
         self.load_button.setAutoDefault(False)
         self.url.returnPressed.connect(self.load)
         self.load_button.clicked.connect(self.load)
+        self.file_button = QPushButton(tr("File…"))
+        self.file_button.setToolTip(tr("Open a manifest saved from the browser."))
+        self.file_button.setAutoDefault(False)
+        self.file_button.clicked.connect(self._choose_file)
         row = QHBoxLayout()
         row.addWidget(self.url)
         row.addWidget(self.load_button)
+        row.addWidget(self.file_button)
 
         self.list = QListWidget()
         self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
@@ -247,7 +253,7 @@ class BridgeDialog(QDialog):
         return label
 
     def _export_tab(self):
-        note = QLabel(tr("1. Copy the path of the map and open it in Layer > Georeferencer. "
+        note = QLabel(tr("1. Open the map in the Georeferencer. "
                          "Points that came with the map load on their own.\n"
                          "2. Place or correct the points.\n"
                          "3. Use File > Save GCP Points as, and keep the suggested name.\n"
@@ -259,13 +265,13 @@ class BridgeDialog(QDialog):
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.image.setEnabled(False)
         self.image.currentIndexChanged.connect(self._image_chosen)
-        self.copy_button = QPushButton(tr("Copy path"))
-        self.copy_button.setAutoDefault(False)
-        self.copy_button.setEnabled(False)
-        self.copy_button.clicked.connect(self._copy_path)
+        self.georef_button = QPushButton(tr("Open in the Georeferencer"))
+        self.georef_button.setAutoDefault(False)
+        self.georef_button.setEnabled(False)
+        self.georef_button.clicked.connect(self._open_in_georeferencer)
         image = QHBoxLayout()
         image.addWidget(self.image, 1)
-        image.addWidget(self.copy_button)
+        image.addWidget(self.georef_button)
         self.points = QgsFileWidget()
         self.points.setFilter("GCP (*.points)")
         self.points.setDialogTitle(tr("Points saved in the Georeferencer"))
@@ -412,6 +418,8 @@ class BridgeDialog(QDialog):
         self.thumbnails.clear()
         self.list.clear()
         self.list.addItems([label for label, _ in collection.entries])
+        if collection.next_page:
+            self.list.addItem(tr("Next page…"))
         self.list.setCurrentRow(row)
         self.only_points.hide()
         self.only_points.setChecked(False)
@@ -426,7 +434,9 @@ class BridgeDialog(QDialog):
             return
         self.list.setFocus()  # the button will be gone
         parent = (self.url.text(), self.collection, row)
-        self._load(self.collection.entries[row][1], self.parents + [parent])
+        entries = self.collection.entries
+        address = entries[row][1] if row < len(entries) else self.collection.next_page
+        self._load(address, self.parents + [parent])
 
     def _back(self):
         address, collection, row = self.parents.pop()
@@ -469,8 +479,9 @@ class BridgeDialog(QDialog):
         shown = []
         for row in range(self.list.count()):
             name = _plain(self.list.item(row).text())
-            hidden = (not all(word in name for word in words)
-                      or only_points and not self.items[row].gcps)
+            next_page = self.collection is not None and row == len(self.collection.entries)
+            hidden = not next_page and (not all(word in name for word in words)
+                                        or only_points and not self.items[row].gcps)
             self.list.item(row).setHidden(hidden)
             if not hidden:
                 shown.append(row)
@@ -478,6 +489,12 @@ class BridgeDialog(QDialog):
             self.list.setCurrentRow(shown[0] if shown else -1)
         self.list.scrollToItem(self.list.currentItem())
         self.thumbnails.schedule()
+
+    def _choose_file(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("Open a manifest saved from the browser."), "", "IIIF (*.json *.jsonld);;* (*)")
+        if path:
+            self._load(path, [])
 
     def load(self):
         self._load(self.url.text(), [])
@@ -489,8 +506,12 @@ class BridgeDialog(QDialog):
             self.filter.clear()
             if isinstance(items, core.Collection):
                 self._show_collection(items)
-                self._message(tr("This is a collection with {} entries. Open one to see its "
-                                 "maps.", len(items.entries)), Qgis.MessageLevel.Info)
+                text = tr("This is a collection with {} entries. Open one to see its maps.",
+                          len(items.entries))
+                if items.next_page:
+                    text = tr("This page of the collection has {} entries. The last row opens "
+                              "the next page.", len(items.entries))
+                self._message(text, Qgis.MessageLevel.Info)
                 return
             self._fill(items)
             self._message(tr("1 map found.") if len(items) == 1
@@ -627,9 +648,18 @@ class BridgeDialog(QDialog):
             return path, workflow.saved_size(path, edge)
         self._run(work, (), done)
 
-    def _copy_path(self):
-        QgsApplication.clipboard().setText(self.image.currentData())
-        self._message(tr("Path copied."), Qgis.MessageLevel.Info)
+    def _open_in_georeferencer(self):
+        path = self.image.currentData()
+        if not os.path.isfile(path):
+            self._message(tr("The image is no longer in its folder. Download the map again."),
+                          Qgis.MessageLevel.Warning)
+        elif self.georeferencer and self.georeferencer.open(path):
+            self._clear_message()
+        else:
+            QgsApplication.clipboard().setText(path)
+            self._message(tr("The Georeferencer could not be opened from here. The path of the "
+                             "map was copied: open Layer > Georeferencer and paste it in "
+                             "Open Raster."), Qgis.MessageLevel.Warning)
 
     def _image_chosen(self, index):
         self.points.setFilePath(self.image.itemData(index) + ".points")
@@ -693,7 +723,7 @@ class BridgeDialog(QDialog):
             item, _ = workflow.read_sidecar(path)
         except IiifError:
             self._select_image(-1)
-            self.copy_button.setEnabled(False)
+            self.georef_button.setEnabled(False)
             return
         image = os.path.normpath(path[:-len(".points")] if path.endswith(".points") else path)
         index = self.image.findData(image)
@@ -705,7 +735,7 @@ class BridgeDialog(QDialog):
             self.image.setItemData(index, image, Qt.ItemDataRole.ToolTipRole)
             self.image.setEnabled(True)
         self._select_image(index)
-        self.copy_button.setEnabled(True)
+        self.georef_button.setEnabled(True)
         self.map_transformation = item.transformation
         name, _ = core.warp_transformation(item.transformation)
         self.transformation.setCurrentIndex(self.transformation.findData(name))

@@ -76,6 +76,19 @@ PT = {
     "This address did not return a IIIF document. On the library's page, look for the IIIF or manifest link.":
         "Este endereço não devolveu um documento IIIF. Na página da biblioteca, procura a ligação IIIF ou manifesto.",
     "{} does not allow access to this address.": "{} não permite o acesso a este endereço.",
+    "{} does not let QGIS open this address. If it opens in your browser, save the page there as a .json file and choose it with File….":
+        "{} não deixa o QGIS abrir este endereço. Se ele abrir no teu navegador, guarda lá a página como ficheiro .json e escolhe-o em Ficheiro….",
+    "{} answered with a web page and not with a IIIF document. Look for the IIIF or manifest link. If that link opens in your browser, save it there as a .json file and choose it with File….":
+        "{} respondeu com uma página web e não com um documento IIIF. Procura a ligação IIIF ou manifesto. Se essa ligação abrir no teu navegador, guarda-a lá como ficheiro .json e escolhe-o em Ficheiro….",
+    "The security certificate of {} could not be verified, so nothing was opened. Only the library can correct this.":
+        "Não foi possível verificar o certificado de segurança de {}, por isso nada foi aberto. Só a biblioteca o pode corrigir.",
+    "This file is not a IIIF document. In the browser, save the manifest itself and not the page that shows the map.":
+        "Este ficheiro não é um documento IIIF. No navegador, guarda o próprio manifesto e não a página que mostra o mapa.",
+    "File…": "Ficheiro…",
+    "Open a manifest saved from the browser.": "Abrir um manifesto guardado a partir do navegador.",
+    "Next page…": "Página seguinte…",
+    "This page of the collection has {} entries. The last row opens the next page.":
+        "Esta página da coleção tem {} entradas. A última linha abre a página seguinte.",
     "{} has nothing at this address. Check that it is complete.":
         "{} não tem nada neste endereço. Confirma se está completo.",
     "{} is not able to answer now. Try again later.":
@@ -107,12 +120,15 @@ PT = {
     "Map saved, with {} points.": "Mapa guardado, com {} pontos.",
     "The next steps are in the Export points tab.":
         "Os passos seguintes estão no separador Exportar pontos.",
-    "1. Copy the path of the map and open it in Layer > Georeferencer. Points that came with the map load on their own.\n2. Place or correct the points.\n3. Use File > Save GCP Points as, and keep the suggested name.\n4. Export the annotation here.":
-        "1. Copia o caminho do mapa e abre-o em Camada > Georreferenciador. Os pontos que vieram com o mapa carregam sozinhos.\n2. Coloca ou corrige os pontos.\n3. Usa Ficheiro > Guardar pontos GCP como, e mantém o nome sugerido.\n4. Exporta aqui a anotação.",
+    "1. Open the map in the Georeferencer. Points that came with the map load on their own.\n2. Place or correct the points.\n3. Use File > Save GCP Points as, and keep the suggested name.\n4. Export the annotation here.":
+        "1. Abre o mapa no Georreferenciador. Os pontos que vieram com o mapa carregam sozinhos.\n2. Coloca ou corrige os pontos.\n3. Usa Ficheiro > Guardar pontos GCP como, e mantém o nome sugerido.\n4. Exporta aqui a anotação.",
     "Downloaded map": "Mapa descarregado",
     "Download a map first": "Descarrega primeiro um mapa",
-    "Copy path": "Copiar caminho",
-    "Path copied.": "Caminho copiado.",
+    "Open in the Georeferencer": "Abrir no Georreferenciador",
+    "The image is no longer in its folder. Download the map again.":
+        "A imagem já não está na pasta. Descarrega o mapa de novo.",
+    "The Georeferencer could not be opened from here. The path of the map was copied: open Layer > Georeferencer and paste it in Open Raster.":
+        "Não foi possível abrir o Georreferenciador a partir daqui. O caminho do mapa foi copiado: abre Camada > Georreferenciador e cola-o em Abrir Raster….",
     "Choose the points file first.": "Escolhe primeiro o ficheiro de pontos.",
     "Annotation saved with {} points. To see it in Allmaps, open viewer.allmaps.org and drag the file to the address box.":
         "Anotação guardada com {} pontos. Para a ver no Allmaps, abre viewer.allmaps.org e arrasta o ficheiro para a caixa do endereço.",

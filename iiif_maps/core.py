@@ -71,6 +71,7 @@ class Collection:
     """A list of manifests, or of other collections, to choose from."""
     label: str
     entries: list  # [(label, address)]
+    next_page: str = ""  # address of the rest of a long list
 
 
 def _as_list(value):
@@ -194,12 +195,18 @@ def parse_collection(data):
             address = _id(entry)
             if address and _type(entry) in (
                     "", "Manifest", "sc:Manifest", "Collection", "sc:Collection"):
-                entries.append((label_text(entry.get("label")) if isinstance(entry, dict) else "",
-                                address))
-    if not entries:
+                entries.append((_label(entry), address))
+    # A long list comes in pages. The first document may have only their addresses.
+    next_page = _id(data.get("next")) or ("" if entries else _id(data.get("first")))
+    if not entries and not next_page:
         raise IiifError("This collection has no manifests.")
-    return Collection(label_text(data.get("label")),
-                      [(label or address, address) for label, address in entries])
+    return Collection(_label(data), [(label or address, address) for label, address in entries],
+                      next_page)
+
+
+def _label(obj):
+    # Visual Library, used by e-rara and others, writes @label in its collections.
+    return label_text(obj.get("label") or obj.get("@label")) if isinstance(obj, dict) else ""
 
 
 def parse_manifest(data):

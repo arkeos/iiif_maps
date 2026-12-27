@@ -60,6 +60,18 @@ class Documents(unittest.TestCase):
             self.assertEqual(collection.label, "Maps")
             self.assertEqual(set(collection.entries), entries)
 
+    def test_collection_in_pages(self):
+        page = {"@type": "sc:Collection", "@label": "Maps", "next": "https://example.org/2",
+                "members": [{"@id": "https://example.org/a", "@type": "sc:Manifest",
+                             "@label": "A"}]}
+        collection = core.parse_resource(page)
+        self.assertEqual(collection.label, "Maps")
+        self.assertEqual(collection.entries, [("A", "https://example.org/a")])
+        self.assertEqual(collection.next_page, "https://example.org/2")
+        first = core.parse_resource(
+            {"@type": "sc:Collection", "first": "https://example.org/1", "total": 40})
+        self.assertEqual((first.entries, first.next_page), ([], "https://example.org/1"))
+
     def test_empty_collection(self):
         with self.assertRaises(core.IiifError):
             core.parse_resource({"type": "Collection", "items": []})
