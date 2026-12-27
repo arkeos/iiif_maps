@@ -5,10 +5,10 @@ from qgis.PyQt.QtWidgets import QAction
 
 from .i18n import tr
 
-MENU = "IIIF Maps"
+MENU = "Map Georeferencer for IIIF"
 
 
-class IiifMaps:
+class MapGeoreferencer:
     def __init__(self, iface):
         self.iface = iface
         self.action = None

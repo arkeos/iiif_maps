@@ -1,4 +1,4 @@
-# IIIF Maps: guide
+# Map Georeferencer for IIIF: guide
 
 [Português](guia.pt.md)
 
@@ -21,7 +21,7 @@ To try it, use this one:
 
 ## 2. Open the map
 
-1. Choose **Raster > IIIF Maps > Open IIIF map…**.
+1. Choose **Raster > Map Georeferencer for IIIF > Open IIIF map…**.
 2. Paste the address and press **Load**.
 3. Press **Search Allmaps for existing points**. If someone has already georeferenced the map,
    the list shows how many points it has. This sends the addresses in the list to

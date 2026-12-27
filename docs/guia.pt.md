@@ -1,4 +1,4 @@
-# IIIF Maps: guia
+# Map Georeferencer for IIIF: guia
 
 [English](guide.en.md)
 
@@ -21,7 +21,7 @@ Para experimentar, usa este:
 
 ## 2. Abrir o mapa
 
-1. Escolhe **Raster > IIIF Maps > Abrir mapa IIIF…**.
+1. Escolhe **Raster > Map Georeferencer for IIIF > Abrir mapa IIIF…**.
 2. Cola o endereço e carrega em **Carregar**.
 3. Carrega em **Procurar pontos já existentes no Allmaps**. Se alguém já georreferenciou o
    mapa, a lista mostra quantos pontos tem. Isto envia os endereços da lista para

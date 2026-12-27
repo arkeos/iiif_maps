@@ -7,7 +7,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from iiif_maps import core  # noqa: E402
+from map_georeferencer_for_iiif import core  # noqa: E402
 
 SERVICE = "https://example.org/iiif/1"
 

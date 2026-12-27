@@ -1,4 +1,4 @@
-# IIIF Maps
+# Map Georeferencer for IIIF
 
 A QGIS plugin (3.28 to 4.x) for the maps that digital libraries publish with IIIF. It opens
 them in QGIS, adds the ones that are already georeferenced in Allmaps to your project, and

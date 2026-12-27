@@ -23,7 +23,7 @@ COLOURS = {
     Qgis.MessageLevel.Warning: "#fdecc4",
     Qgis.MessageLevel.Critical: "#f8d3cf",
 }
-FOLDER_KEY = "iiif_maps/folder"
+FOLDER_KEY = "map_georeferencer_for_iiif/folder"
 MUCH_MEMORY = 10 ** 9  # bytes
 LONG_LIST = 10  # rows, from which the list can be filtered
 
@@ -43,7 +43,7 @@ class Job(QgsTask):
     """Runs a function in the background, then calls done in the main thread."""
 
     def __init__(self, function, args, done, failed):
-        super().__init__("IIIF Maps", QgsTask.Flag.CanCancel)
+        super().__init__("Map Georeferencer for IIIF", QgsTask.Flag.CanCancel)
         self.function, self.args = function, args
         self.done, self.failed = done, failed
         self.feedback = Feedback()
@@ -74,7 +74,7 @@ class BridgeDialog(QDialog):
         super().__init__(parent)
         self.canvas = canvas
         self.georeferencer = georeferencer
-        self.setWindowTitle("IIIF Maps")
+        self.setWindowTitle("Map Georeferencer for IIIF")
         self.resize(680, 680)
         self.items = []
         self.collection = None  # shown in the list, instead of maps

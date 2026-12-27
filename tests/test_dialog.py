@@ -24,7 +24,7 @@ try:
 except ImportError:
     raise unittest.SkipTest("QGIS is not available")
 
-from iiif_maps import core, dialog, net, thumbnails, workflow  # noqa: E402
+from map_georeferencer_for_iiif import core, dialog, net, thumbnails, workflow  # noqa: E402
 
 APP = QgsApplication([], True)
 APP.initQgis()
@@ -519,7 +519,7 @@ class ThumbnailTest(unittest.TestCase):
 
 class Translations(unittest.TestCase):
     def test_same_number_of_values(self):
-        from iiif_maps.i18n import PT
+        from map_georeferencer_for_iiif.i18n import PT
         for english, portuguese in PT.items():
             self.assertEqual(english.count("{}"), portuguese.count("{}"), english)
 
