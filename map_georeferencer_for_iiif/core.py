@@ -9,11 +9,27 @@ import csv
 import html
 import re
 from dataclasses import dataclass, field
+from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 GEOREF_CONTEXT = "http://iiif.io/api/extension/georef/1/context.json"
 PRESENTATION_CONTEXT = "http://iiif.io/api/presentation/3/context.json"
 NOT_IIIF = ("This address did not return a IIIF document. "
             "On the library's page, look for the IIIF or manifest link.")
+
+# Libraries where the address of the manifest follows from the address of the page.
+PAGES = (
+    (r"(digitalcommonwealth\.org/search/commonwealth:\w+)", "https://www.{}/manifest"),
+    (r"(leventhalmap\.org/search/commonwealth:\w+)", "https://collections.{}/manifest"),
+    (r"e-rara\.ch/(?:\w+/)?content/(?:titleinfo|structure)/(\d+)",
+     "https://www.e-rara.ch/i3f/v20/{}/manifest"),
+    (r"archive\.org/details/([^/?#]+)", "https://iiif.archive.org/iiif/{}/manifest.json"),
+    (r"davidrumsey\.com/luna/servlet/(?:s/\w+/)?(?:detail|view/search/detail)/(\w+~\d+~\d+~\d+~\d+)",
+     "https://www.davidrumsey.com/luna/servlet/iiif/m/{}/manifest"),
+    (r"gallica\.bnf\.fr/ark:/12148/(\w+)",
+     "https://openapi.bnf.fr/iiif/presentation/v3/ark:/12148/{}/manifest.json"),
+    (r"digitale-sammlungen\.de/\w+/(?:view|details)/(bsb\d+)",
+     "https://api.digitale-sammlungen.de/iiif/presentation/v2/{}/manifest"),
+)
 
 ALLMAPS_MAPS = "https://annotations.allmaps.org/maps/"
 THUMBNAIL = 150  # pixels
@@ -25,6 +41,40 @@ TRANSFORMATIONS = {
     "Polynomial 3": ({"type": "polynomial", "options": {"order": 3}}, 10),
     "Thin Plate Spline": ({"type": "thinPlateSpline"}, 3),
 }
+
+
+def manifest_of_page(url):
+    """Address of the manifest, when the address of the page is enough to know it, or ''."""
+    query = parse_qs(urlsplit(url).query)
+    for name in ("manifest", "iiif-content"):  # as in the address of a viewer
+        value = query.get(name, [""])[0]
+        if value.startswith(("http://", "https://")):
+            return value
+    for pattern, manifest in PAGES:
+        match = re.match(r"https?://(?:[\w-]+\.)?" + pattern, unquote(url))
+        if match and not re.search(r"/manifest(\.json)?$", url):
+            return manifest.format(match.group(1))
+    return ""
+
+
+def manifests_in_page(text, url):
+    """Addresses of the IIIF manifests that a web page mentions, without repeating any."""
+    text = html.unescape(text).replace("\\/", "/")
+    found = []
+    for tag in re.findall(r"<(?:a|link)\b[^>]*>", text, re.IGNORECASE):
+        # rel="manifest" is about installing the site as an app.
+        if not re.search(r"\brel\s*=\s*[\"']?manifest\b", tag, re.IGNORECASE):
+            found += re.findall(r"\bhref\s*=\s*[\"']([^\"']+)", tag, re.IGNORECASE)
+    found += re.findall(r"[\"'](https?://[^\"'\s<>]+)[\"']", text)  # settings of a viewer
+    addresses = []
+    for address in found:
+        address = urljoin(url, address.strip())
+        address = manifest_of_page(address) if "?" in address else address
+        if (address.startswith(("http://", "https://"))
+                and re.search(r"/manifest(\.json)?/?$", urlsplit(address).path)
+                and address not in addresses):
+            addresses.append(address)
+    return addresses
 
 
 def warp_transformation(transformation):

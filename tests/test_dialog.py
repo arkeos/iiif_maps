@@ -445,7 +445,20 @@ class WindowTest(unittest.TestCase):
         self.replace(net, "get", lambda url, feedback=None: b"\n<!DOCTYPE html>")
         with self.assertRaises(core.IiifError) as caught:
             net.get_iiif("https://example.org/viewer")
-        self.assertIn("example.org answered with a web page", str(caught.exception))
+        self.assertIn("No IIIF manifest was found in the page that example.org sent",
+                      str(caught.exception))
+
+    def test_page_of_a_map(self):
+        link = '<a href="/{}/manifest">IIIF</a>'
+        pages = {"https://example.org/one": link.format("a"),
+                 "https://example.org/two": link.format("a") + link.format("b"),
+                 "https://example.org/a/manifest": '{"type": "Manifest"}'}
+        self.replace(net, "get_json", REAL_GET_JSON)
+        self.replace(net, "get", lambda url, feedback=None: pages[url].encode())
+        self.assertEqual(net.get_iiif("https://example.org/one"), {"type": "Manifest"})
+        both = core.parse_resource(net.get_iiif("https://example.org/two"))
+        self.assertEqual([address for _, address in both.entries],
+                         ["https://example.org/a/manifest", "https://example.org/b/manifest"])
 
     def test_refused_document(self):
         def refuse(url, feedback=None):

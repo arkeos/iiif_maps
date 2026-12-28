@@ -4,13 +4,20 @@
 
 ## 1. Encontrar o endereço IIIF de um mapa
 
-Na página do mapa, procura o logótipo IIIF ou uma ligação chamada *manifesto IIIF* (*IIIF
-manifest*). Copia o endereço dessa ligação. O endereço da própria página não funciona.
+Experimenta primeiro o endereço da página do mapa, tal como está no navegador. O plugin procura
+lá o manifesto. Funciona com estas bibliotecas: Digital Commonwealth, David Rumsey, Stanford
+(`purl.stanford.edu`), Internet Archive, Gallica, Biblioteca do Vaticano, e-rara e Biblioteca
+Estatal da Baviera. Funciona também com qualquer página que tenha a ligação para o manifesto e
+deixe o QGIS abri-la.
 
-O plugin abre quatro tipos de endereço:
+Se não resultar, procura na página o logótipo IIIF ou uma ligação chamada *manifesto IIIF* (*IIIF
+manifest*), e copia o endereço dessa ligação.
+
+O plugin abre estes tipos de endereço:
 
 | Endereço | O que aparece |
 | --- | --- |
+| Página de um mapa | o mapa, quando o plugin encontra o manifesto |
 | Manifesto | as imagens de um mapa, atlas ou livro |
 | Coleção | uma lista de manifestos à escolha |
 | `info.json` | uma só imagem |

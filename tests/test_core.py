@@ -88,6 +88,38 @@ class Documents(unittest.TestCase):
         self.assertEqual(item.allmaps_id, "e32d71cdead20461")
 
 
+class Pages(unittest.TestCase):
+    def test_address_of_the_page_is_enough(self):
+        viewer = "https://example.org/viewer?manifest=https%3A%2F%2Fexample.org%2Fa%2Fmanifest&p=2"
+        for page, manifest in (
+                ("https://archive.org/details/some_map/page/n1?view=theater",
+                 "https://iiif.archive.org/iiif/some_map/manifest.json"),
+                ("https://www.davidrumsey.com/luna/servlet/detail/RUMSEY~8~1~298~900:Map-of-Omaha",
+                 "https://www.davidrumsey.com/luna/servlet/iiif/m/RUMSEY~8~1~298~900/manifest"),
+                ("https://gallica.bnf.fr/ark:/12148/btv1b8449043q/f49.item",
+                 "https://openapi.bnf.fr/iiif/presentation/v3/ark:/12148/btv1b8449043q"
+                 "/manifest.json"),
+                ("https://www.digitalcommonwealth.org/search/commonwealth:js956j09k",
+                 "https://www.digitalcommonwealth.org/search/commonwealth:js956j09k/manifest"),
+                ("https://www.digitalcommonwealth.org/search/commonwealth:js956j09k/manifest", ""),
+                ("https://www.e-rara.ch/zut/content/titleinfo/8787968",
+                 "https://www.e-rara.ch/i3f/v20/8787968/manifest"),
+                (viewer, "https://example.org/a/manifest"),
+                ("https://example.org/a/manifest", ""),
+                ("https://www.davidrumsey.com/luna/servlet/iiif/m/RUMSEY~8~1~298~900/manifest", "")):
+            self.assertEqual(core.manifest_of_page(page), manifest)
+
+    def test_links_in_the_page(self):
+        page = """<link rel="manifest" href="/manifest.json">
+            <link rel="alternate" title="IIIF Manifest" href="/map/1/manifest">
+            <a href="https://example.org/map/1/manifest">IIIF</a> <a href="/about/manifesto">x</a>
+            <a href="https://viewer.org/?manifest=https://example.org/map/2/manifest.json&amp;c=1">
+            <script>var a = {"manifest": "https:\\/\\/example.org\\/map\\/3\\/manifest"}</script>"""
+        self.assertEqual(core.manifests_in_page(page, "https://example.org/map/1"), [
+            "https://example.org/map/1/manifest", "https://example.org/map/2/manifest.json",
+            "https://example.org/map/3/manifest"])
+
+
 class Images(unittest.TestCase):
     INFO = {"id": SERVICE, "type": "ImageService3", "profile": "level2",
             "width": 8000, "height": 6000}

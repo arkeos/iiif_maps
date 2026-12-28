@@ -7,7 +7,7 @@ PT = {
     "1. Open a map": "1. Abrir um mapa",
     "2. Export points": "2. Exportar pontos",
     "IIIF address": "Endereço IIIF",
-    "Manifest, info.json or Georeference Annotation": "Manifesto, info.json ou anotação de georreferenciação",
+    "Page of the map, manifest or annotation": "Página do mapa, manifesto ou anotação",
     "Load": "Carregar",
     "Maps": "Mapas",
     "Search Allmaps for existing points": "Procurar pontos já existentes no Allmaps",
@@ -78,8 +78,8 @@ PT = {
     "{} does not allow access to this address.": "{} não permite o acesso a este endereço.",
     "{} does not let QGIS open this address. If it opens in your browser, save the page there as a .json file and choose it with File….":
         "{} não deixa o QGIS abrir este endereço. Se ele abrir no teu navegador, guarda lá a página como ficheiro .json e escolhe-o em Ficheiro….",
-    "{} answered with a web page and not with a IIIF document. Look for the IIIF or manifest link. If that link opens in your browser, save it there as a .json file and choose it with File….":
-        "{} respondeu com uma página web e não com um documento IIIF. Procura a ligação IIIF ou manifesto. Se essa ligação abrir no teu navegador, guarda-a lá como ficheiro .json e escolhe-o em Ficheiro….",
+    "No IIIF manifest was found in the page that {} sent. Look there for the IIIF or manifest link. If that link opens in your browser, save it there as a .json file and choose it with File….":
+        "Não foi encontrado nenhum manifesto IIIF na página enviada por {}. Procura lá a ligação IIIF ou manifesto. Se essa ligação abrir no teu navegador, guarda-a lá como ficheiro .json e escolhe-o em Ficheiro….",
     "The security certificate of {} could not be verified, so nothing was opened. Only the library can correct this.":
         "Não foi possível verificar o certificado de segurança de {}, por isso nada foi aberto. Só a biblioteca o pode corrigir.",
     "This file is not a IIIF document. In the browser, save the manifest itself and not the page that shows the map.":

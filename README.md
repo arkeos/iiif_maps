@@ -10,6 +10,7 @@ exchanges control points between the QGIS Georeferencer and Allmaps.
 
 ## What it does
 
+- Opens a map from the address of its page in several libraries.
 - Opens manifests, collections, `info.json` files and Georeference Annotations.
 - Finds maps that someone has already georeferenced in Allmaps, and adds them to the project
   as a GeoTIFF or as an online layer.

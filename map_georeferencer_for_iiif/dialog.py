@@ -129,7 +129,7 @@ class BridgeDialog(QDialog):
 
     def _open_tab(self):
         self.url = QLineEdit()
-        self.url.setPlaceholderText(tr("Manifest, info.json or Georeference Annotation"))
+        self.url.setPlaceholderText(tr("Page of the map, manifest or annotation"))
         self.load_button = QPushButton(tr("Load"))
         # Enter loads only from the address, or it would throw away the list.
         self.load_button.setAutoDefault(False)

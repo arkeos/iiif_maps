@@ -6,11 +6,12 @@ from qgis.core import QgsBlockingNetworkRequest
 from qgis.PyQt.QtCore import QUrl
 from qgis.PyQt.QtNetwork import QNetworkReply, QNetworkRequest
 
+from . import core
 from .core import NOT_IIIF, IiifError
 
 REFUSED = ("{} does not let QGIS open this address. If it opens in your browser, save the page "
            "there as a .json file and choose it with File….")
-WEB_PAGE = ("{} answered with a web page and not with a IIIF document. Look for the IIIF or "
+WEB_PAGE = ("No IIIF manifest was found in the page that {} sent. Look there for the IIIF or "
             "manifest link. If that link opens in your browser, save it there as a .json file "
             "and choose it with File….")
 UNTRUSTED = ("The security certificate of {} could not be verified, so nothing was opened. "
@@ -54,7 +55,8 @@ def get_json(url, feedback=None):
         return json.loads(data.decode("utf-8-sig"))
     except ValueError:
         error = IiifError(NOT_IIIF)
-        error.web_page = data.lstrip()[:1] == b"<"  # also what a check for robots looks like
+        if data.lstrip()[:1] == b"<":  # also what a check for robots looks like
+            error.web_page = data.decode("utf-8", "replace")
         raise error
 
 
@@ -69,20 +71,33 @@ def read_file(path):
 
 
 def get_iiif(url, feedback=None):
-    """JSON at url, or in a file. Also accepts the base address of an image service."""
+    """JSON at url, or in a file.
+
+    Also accepts the base address of an image service, and the page of a map.
+    """
     if os.path.isfile(url):
         return read_file(url)
+    url = core.manifest_of_page(url) or url
     try:
         return get_json(url, feedback)
     except IiifError as error:
+        page = getattr(error, "web_page", "")
+        manifests = core.manifests_in_page(page, url)
+        if len(manifests) == 1:
+            return get_json(manifests[0], feedback)
+        if manifests:  # a page with several maps
+            return {"type": "Collection", "items": [
+                {"id": address, "type": "Manifest"} for address in manifests]}
         if url.startswith(("http://", "https://")) and not url.endswith(".json"):
             try:
-                return get_json(url.rstrip("/") + "/info.json", feedback)
+                info = get_json(url.rstrip("/") + "/info.json", feedback)
+                if isinstance(info, dict) and info.get("width"):  # and not an error in JSON
+                    return info
             except IiifError:
                 pass
         # The person may still be able to open the document in the browser.
         text = (REFUSED if error.status in (401, 403)
-                else WEB_PAGE if getattr(error, "web_page", False) else None)
+                else WEB_PAGE if page else None)
         if text is None:
             raise
         advice = IiifError(text, QUrl(url).host())

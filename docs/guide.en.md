@@ -4,13 +4,19 @@
 
 ## 1. Find the IIIF address of a map
 
-On the page of the map, look for the IIIF logo or for a link called *IIIF manifest*. Copy the
-address of that link. The address of the page itself does not work.
+First try the address of the page of the map, as it is in your browser. The plugin looks for the
+manifest there. It works with these libraries: Digital Commonwealth, David Rumsey, Stanford
+(`purl.stanford.edu`), Internet Archive, Gallica, the Vatican Library, e-rara and the Bavarian
+State Library. It also works with any page that links to its manifest and lets QGIS open it.
 
-The plugin opens four kinds of address:
+If that fails, look on the page for the IIIF logo or for a link called *IIIF manifest*, and copy
+the address of that link.
+
+The plugin opens these kinds of address:
 
 | Address | What you get |
 | --- | --- |
+| Page of a map | the map, when the plugin finds its manifest |
 | Manifest | the images of one map, atlas or book |
 | Collection | a list of manifests to choose from |
 | `info.json` | a single image |
