@@ -3,9 +3,10 @@ name=Map Georeferencer for IIIF
 qgisMinimumVersion=3.28
 qgisMaximumVersion=4.99
 description=Open IIIF maps from digital libraries and exchange control points with Allmaps.
-about=Paste the address of a map (its page, IIIF manifest, info.json or Georeference Annotation), download the map image and georeference it with the QGIS Georeferencer. Existing control points can be imported from Allmaps, maps that already have points can be added to the project in one step, and points saved in QGIS can be exported as a IIIF Georeference Annotation. When you press "Search Allmaps", the IIIF addresses of the listed maps are sent to annotations.allmaps.org. When you press "View online", the map tiles come from allmaps.xyz.
-version=1.0.0
-changelog=1.0.0 First stable version.
+about=Paste the address of a map (its page, IIIF manifest, info.json or Georeference Annotation), download the map image and georeference it with the QGIS Georeferencer. Existing control points can be imported from Allmaps, maps that already have points can be added to the project in one step, and points saved in QGIS can be exported as a IIIF Georeference Annotation. When you press "Search Allmaps", the IIIF addresses of the listed maps are sent to annotations.allmaps.org. When you press "View online", the map tiles come from allmaps.xyz. The interface is in English, Portuguese, French, Spanish and Simplified Chinese, following the language of QGIS.
+version=1.1.0
+changelog=1.1.0 The interface is also available in French, Spanish and Simplified Chinese.
+    1.0.0 First stable version.
     0.6.0 The address of the page of a map also works, in several digital libraries.
     0.5.2 New address of the code repository.
     0.5.1 New name (was IIIF Maps).

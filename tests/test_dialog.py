@@ -531,10 +531,25 @@ class ThumbnailTest(unittest.TestCase):
 
 
 class Translations(unittest.TestCase):
-    def test_same_number_of_values(self):
-        from map_georeferencer_for_iiif.i18n import PT
-        for english, portuguese in PT.items():
-            self.assertEqual(english.count("{}"), portuguese.count("{}"), english)
+    def tearDown(self):
+        QgsSettings().setValue("locale/userLocale", "en_US")
+
+    def test_languages_are_complete(self):
+        from map_georeferencer_for_iiif.i18n import LANGUAGES
+        for code, texts in LANGUAGES.items():
+            self.assertEqual(set(texts), set(LANGUAGES["pt"]), code)
+            for english, translated in texts.items():
+                self.assertTrue(translated, (code, english))
+                for mark in ("{}", "\n", ".iiif.json", ".json", "allmaps.org", "allmaps.xyz"):
+                    self.assertEqual(english.count(mark), translated.count(mark), (code, english))
+
+    def test_language_of_qgis(self):
+        from map_georeferencer_for_iiif.i18n import tr
+        for locale, text in (("pt_PT", "Carregar"), ("pt_BR", "Carregar"), ("fr", "Charger"),
+                             ("es_MX", "Cargar"), ("zh-Hans", "加载"), ("zh_CN", "加载"),
+                             ("zh-Hant", "Load"), ("zh_TW", "Load"), ("de", "Load")):
+            QgsSettings().setValue("locale/userLocale", locale)
+            self.assertEqual(tr("Load"), text, locale)
 
 
 if __name__ == "__main__":
