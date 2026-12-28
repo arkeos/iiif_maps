@@ -4,8 +4,9 @@ qgisMinimumVersion=3.28
 qgisMaximumVersion=4.99
 description=Open IIIF maps from digital libraries and exchange control points with Allmaps.
 about=Paste the address of a map (its page, IIIF manifest, info.json or Georeference Annotation), download the map image and georeference it with the QGIS Georeferencer. Existing control points can be imported from Allmaps, maps that already have points can be added to the project in one step, and points saved in QGIS can be exported as a IIIF Georeference Annotation. When you press "Search Allmaps", the IIIF addresses of the listed maps are sent to annotations.allmaps.org. When you press "View online", the map tiles come from allmaps.xyz.
-version=0.6.0
-changelog=0.6.0 The address of the page of a map also works, in several digital libraries.
+version=1.0.0
+changelog=1.0.0 First stable version.
+    0.6.0 The address of the page of a map also works, in several digital libraries.
     0.5.2 New address of the code repository.
     0.5.1 New name (was IIIF Maps).
     0.5.0 Maps open in the Georeferencer with one button. Manifests saved from the browser can be opened. Long collections are read page by page. Clearer messages when a library does not answer to QGIS.
@@ -22,5 +23,5 @@ tracker=https://github.com/arkeos/map_georeferencer_for_iiif/issues
 tags=iiif,allmaps,georeferencing,historical maps,libraries,archives
 category=Raster
 icon=icon.svg
-experimental=True
+experimental=False
 deprecated=False

@@ -50,7 +50,8 @@ class Thumbnails(QObject):
         for row, address in enumerate(self.addresses):
             item = self.view.item(row)
             if (not address or address in self.icons or address in self.replies
-                    or address in self.failed or item.isHidden() or not self.view.visualItemRect(item).intersects(area)):
+                    or address in self.failed or item.isHidden()
+                    or not self.view.visualItemRect(item).intersects(area)):
                 continue
             reply = QgsNetworkAccessManager.instance().get(QNetworkRequest(QUrl(address)))
             self.replies[address] = reply
